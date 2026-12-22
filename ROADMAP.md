@@ -157,10 +157,10 @@ Three agents. Each gets the ticker, the precomputed metrics table, its screen re
 ## 8. Build phases
 
 **Phase 1 — Data + screens (weekend 1)**
-- [ ] EDGAR companyfacts loader → `fundamentals_annual` (start with the S&P 1500)
-- [ ] Price loader
-- [ ] Graham, Lynch and Buffett screens as pure functions + unit tests on 5 known names (e.g., KO, AAPL, a known net-net)
-- [ ] CLI: `npm run screen` → table of passes and scores
+- [ ] EDGAR companyfacts loader → `fundamentals_annual` (start with the S&P 1500) — *built; full load still to run*
+- [x] Price loader (Tiingo)
+- [x] Graham, Lynch and Buffett screens as pure functions + unit tests on 5 known names (e.g., KO, AAPL, a known net-net)
+- [x] CLI: `npm run screen` → table of passes and scores
 
 **Phase 2 — Analysts (weekend 2)**
 - [ ] 10-K section fetcher (Items 1, 1A, 7)
