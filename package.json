@@ -1,0 +1,32 @@
+{
+  "name": "value-council",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.21"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:live": "LIVE=1 vitest run tests/live.test.ts",
+    "db:push": "supabase db push --remote=\"$SUPABASE_DB_URL\"",
+    "load:universe": "tsx src/cli/load-universe.ts",
+    "load:fundamentals": "tsx src/cli/load-fundamentals.ts",
+    "load:prices": "tsx src/cli/load-prices.ts",
+    "screen": "tsx src/cli/screen.ts",
+    "coverage": "tsx src/cli/coverage.ts"
+  },
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "supabase": "^3.7.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
