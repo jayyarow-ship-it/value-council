@@ -23,8 +23,17 @@ function fromUrl(url: string): string | null {
   return partial ? `20${partial[1]}-${partial[2]}-01` : null;
 }
 
+/** "October 22, 2026 - EX-99.1" or "Form: 10-Q, Received: 09/10/2026". Only full dates count. */
+function fromTitle(title: string): string | null {
+  const us = /(?<!\d)(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])\/(20\d\d)(?!\d)/.exec(title);
+  if (us) return `${us[3]}-${us[1]!.padStart(2, "0")}-${us[2]!.padStart(2, "0")}`;
+  const words = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}, 20\d\d\b/i.exec(title);
+  const time = words ? Date.parse(`${words[0].replace(".", "")} UTC`) : NaN;
+  return Number.isNaN(time) ? null : iso(time);
+}
+
 /** The date of a search result, or null if there's no telling. A future date is a misread. */
-export function newsDate(news: { url: string; page_age: string | null }, asOf: string): string | null {
+export function newsDate(news: { url: string; title: string; page_age: string | null }, asOf: string): string | null {
   const plausible = (date: string | null) => (date && date <= addDays(asOf, 1) && iso(Date.parse(date)) === date ? date : null);
-  return plausible(news.page_age && fromAge(news.page_age, asOf)) ?? plausible(fromUrl(news.url));
+  return plausible(news.page_age && fromAge(news.page_age, asOf)) ?? plausible(fromUrl(news.url)) ?? plausible(fromTitle(news.title));
 }

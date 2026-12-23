@@ -109,7 +109,14 @@ describe("newsDate", () => {
     [null, "https://www.sec.gov/Archives/edgar/data/0000008947/000000894726000188/exhibit991q2fy27.htm", null],
     ["yesterday", "https://n.com/2027/10/14/a", null],
     [null, "https://n.com/2026-02-31-story", null],
-  ])("%s, %s", (page_age, url, date) => expect(newsDate({ page_age, url }, "2026-12-23")).toBe(date));
+  ])("%s, %s", (page_age, url, date) => expect(newsDate({ page_age, url, title: "" }, "2026-12-23")).toBe(date));
+  it.each<[string, string | null]>([
+    ["October 22, 2026 - EX-99.1 - 8-K: Current report", "2026-10-22"],
+    ["BUCKLE INC (Form: 10-Q, Received: 09/10/2026 14:56:22)", "2026-09-10"],
+    ["Special Dividends December 2026: Dillard's $35", null],
+    ["Dividend payable January 29, 2027", null],
+    ["BUCKLE INC - Form 8-K - FY2026", null],
+  ])("title: %s", (title, date) => expect(newsDate({ page_age: null, url: "https://n.com/a", title }, "2026-12-23")).toBe(date));
 });
 
 describe("normalPe", () => {
