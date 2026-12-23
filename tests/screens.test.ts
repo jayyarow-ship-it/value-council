@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { screenConfig as config } from "../config/screens.ts";
 import { buffett, intrinsicValue } from "../src/screens/buffett.ts";
 import { graham, netNet } from "../src/screens/graham.ts";
-import { categorize, lynch } from "../src/screens/lynch.ts";
+import { categorize, epsGrowth, lynch } from "../src/screens/lynch.ts";
 import { funnel, ineligible } from "../src/screens/run.ts";
 import type { Snapshot } from "../src/screens/snapshot.ts";
 import type { FundamentalYear } from "../src/types.ts";
@@ -67,7 +67,8 @@ describe("Lynch", () => {
     ["L1", "PEG over 1", "fail", snapshot({ price: 151 })],
     ["L1", "shrinking earnings", "fail", eps([5, 6, 7, 8, 9, 10])],
     ["L1", "losing money", "fail", eps([-1])],
-    ["L1", "a loss five years ago", "not_evaluated", eps([5, 4, 3, 2, 1, -1])],
+    ["L1", "losses at the start of the period", "not_evaluated", eps([5, 4, 3, 2, 1, -1, -2, -3])],
+    ["L1", "seven years of history", "not_evaluated", snapshot({}, {}, 7)],
     ["L2", "growth plus yield too low for the P/E", "fail", snapshot({ price: 120 })],
     ["L3", "heavy debt", "fail", snapshot({}, { lt_debt: 2.6e9 })],
     ["L3", "short-term debt counts", "fail", snapshot({}, { st_debt: 1.6e9 })],
@@ -84,6 +85,21 @@ describe("Lynch", () => {
     ["L7", "dilution", "fail", snapshot({}, { shares_diluted: 101e6 })],
   ])("%s: %s -> %s", (id, _what, status, s) => expect(outcome(lynch(s, config), id).status).toBe(status));
 
+  it("doesn't mistake a rebound for growth", () => {
+    // Disney's EPS, fiscal 2026 back to 2019: up fivefold on 2021 alone, but below 2019.
+    const disney = eps([5.63, 6.85, 2.72, 1.29, 1.72, 1.09, -1.58, 6.64]);
+    expect(epsGrowth(disney, config)).toBeCloseTo((5.63 / 6.64) ** 0.2 - 1, 6);
+    expect(outcome(lynch(disney, config), "L1").status).toBe("fail");
+  });
+  it("doesn't let one bumper year set the growth rate", () => {
+    const spike = eps([10.5, 1.79, 3.46, 3, 3.35, 1.52, 1.84, 1.96]);
+    expect(epsGrowth(spike, config)).toBeCloseTo((15.75 / 5.32) ** 0.2 - 1, 6);
+  });
+  it("never scores 100 without a full pass", () => {
+    // Inventory growth is a hair above sales growth; buybacks add the bonus.
+    const s = snapshot({}, { inventory: 501e6, shares_diluted: 99e6 });
+    expect(lynch(s, config)).toMatchObject({ passed: false, score: 99.9 });
+  });
   it("still passes in full when a test doesn't apply", () => {
     expect(lynch(withYears((y) => ({ ...y, inventory: null })), config).passed).toBe(true);
   });

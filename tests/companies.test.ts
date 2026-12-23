@@ -26,7 +26,7 @@ describe("Coca-Cola", () => {
     expect(statuses(g)).toEqual({ G1: "pass", G2: "fail", G3: "pass", G4: "pass", G5: "pass", G6: "fail", G7: "fail" });
     expect(outcome(g, "G5").metrics.growth_ratio).toBeCloseTo(1.5416, 4);
     expect(outcome(g, "G6").metrics.pe_3yr).toBeCloseTo(35.149, 3);
-    expect(outcome(lynch(s, config), "L1").metrics.peg).toBeCloseTo(2.749, 3);
+    expect(outcome(lynch(s, config), "L1").metrics.peg).toBeCloseTo(3.845, 3);
     const b = buffett(s, config);
     expect(statuses(b)).toEqual({ B1: "pass", B2: "pass", B3: "pass", B4: "pass", B5: "pass", B6: "fail" });
     expect(outcome(b, "B1").metrics.good_years).toBe(9); // 2017's tax charge is the exception

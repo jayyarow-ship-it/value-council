@@ -1,17 +1,27 @@
 import type { ScreenConfig } from "../../config/screens.ts";
 import type { Snapshot } from "./snapshot.ts";
 import {
-  creditAtLeast, creditAtMost, dividendPerShare, fail, missing, notApplicable, summarize, test, totalDebt, verdict,
+  creditAtLeast, creditAtMost, dividendPerShare, fail, mean, missing, notApplicable, series, summarize, test, totalDebt, verdict,
   type Outcome, type ScreenResult,
 } from "./result.ts";
 
 export type LynchCategory = "slow grower" | "stalwart" | "fast grower" | "cyclical" | "turnaround" | "asset play" | "unknown";
 
-/** Compound annual growth, or null when either end is missing or not positive. */
-export function epsGrowth(s: Snapshot, years: number): number | null {
-  const now = s.years[0]?.eps_diluted;
-  const then = s.years[years]?.eps_diluted;
-  return now && then && now > 0 && then > 0 ? (now / then) ** (1 / years) - 1 : null;
+/**
+ * Compound annual EPS growth, taking the lower of two measures so a single odd
+ * year can't pass for growth:
+ *   - average of the latest years against the average of the earlier ones
+ *   - the latest year against the best of the earlier ones, so a rebound to an
+ *     old level counts as recovery, not growth
+ * Null without enough history, or when the earlier years lost money overall.
+ */
+export function epsGrowth(s: Snapshot, config: ScreenConfig): number | null {
+  const { growthYears, growthAverageYears: n } = config.lynch;
+  const recent = series(s.years, "eps_diluted", n);
+  const earlier = series(s.years, "eps_diluted", n, growthYears);
+  if (!recent || !earlier || mean(earlier) <= 0) return null;
+  const annual = (now: number, then: number) => Math.max(0, now / then) ** (1 / growthYears) - 1;
+  return Math.min(annual(mean(recent), mean(earlier)), annual(recent[0]!, Math.max(...earlier)));
 }
 
 /** A rough first guess for the Lynch analyst to check. */
@@ -28,7 +38,7 @@ export function categorize(s: Snapshot, config: ScreenConfig): LynchCategory {
     return prev != null && next != null && prev > 0 && next < prev * (1 - c.cyclicalDrop);
   }).length;
   if (drops >= c.cyclicalDrops) return "cyclical";
-  const growth = epsGrowth(s, config.lynch.growthYears);
+  const growth = epsGrowth(s, config);
   if (growth === null) return "unknown";
   return growth >= c.fastGrowth ? "fast grower" : growth >= c.stalwartGrowth ? "stalwart" : "slow grower";
 }
@@ -40,13 +50,13 @@ export function lynch(s: Snapshot, config: ScreenConfig): ScreenResult {
   const [y, prior] = s.years;
   const eps = y?.eps_diluted ?? null;
   const pe = eps !== null && eps > 0 ? s.price / eps : null;
-  const growth = epsGrowth(s, c.growthYears);
+  const growth = epsGrowth(s, config);
 
   /** Shared preconditions for the two growth tests. */
   const growthProblem = (): Outcome | null => {
     if (eps === null) return missing("no EPS");
     if (pe === null) return fail(0, { eps }, "losing money");
-    if (growth === null) return missing(`no positive EPS ${c.growthYears} years ago`, { pe });
+    if (growth === null) return missing(`needs ${c.growthYears + c.growthAverageYears} years of EPS, profitable at the start`, { pe });
     return null;
   };
 

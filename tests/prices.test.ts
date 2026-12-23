@@ -54,7 +54,11 @@ describe("Tiingo", () => {
       splits: [{ date: "2014-06-09", factor: 7 }],
     });
   });
-  it("rejects a response that isn't price data", () => expect(() => parseTiingoCsv("You are over your limit")).toThrow("no date column"));
+  it("rejects a response that isn't price data", () => expect(() => parseTiingoCsv("<html>Maintenance</html>")).toThrow("no date column"));
+  it("recognises a plan limit sent with a 200 status", () => {
+    const body = '{"detail": "You have run over your 500 symbol look up for this month. Please upgrade at https://api.tiingo.com/pricing to have your limits increased."}';
+    expect(() => parseTiingoCsv(body)).toThrow(QuotaExceededError);
+  });
   it("reports quota and unknown tickers distinctly, without retrying", async () => {
     const quota = replies(429);
     await expect(new TiingoProvider("k", 1e6, quota.fetchFn).history("KO", "2026-01-01")).rejects.toBeInstanceOf(QuotaExceededError);

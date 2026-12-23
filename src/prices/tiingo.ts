@@ -18,6 +18,8 @@ export function cleanSplitFactor(raw: number): number | null {
 }
 
 export function parseTiingoCsv(csv: string): PriceHistory {
+  // Tiingo reports an exhausted plan limit as JSON with a 200 status.
+  if (/run over your|limits increased/i.test(csv.slice(0, 500))) throw new QuotaExceededError(csv.trim().slice(0, 200));
   const [header = "", ...lines] = csv.trim().split(/\r?\n/);
   const columns = header.split(",");
   const at = (name: string) => {
