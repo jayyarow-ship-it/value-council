@@ -163,7 +163,7 @@ Three agents. Each gets the ticker, the precomputed metrics table, its screen re
 - [x] CLI: `npm run screen` → table of passes and scores
 
 **Phase 2 — Analysts (weekend 2)**
-- [ ] 10-K section fetcher (Items 1, 1A, 7) — *built; check on real filings with `npm run check:filings`*
+- [x] 10-K section fetcher (Items 1, 1A, 7)
 - [x] Three analysts, JSON output, checked citations (direct Claude API calls instead of the Agent SDK: they only need web search)
 - [ ] Run by hand on the top 10, then read the memos and tune the prompts
 

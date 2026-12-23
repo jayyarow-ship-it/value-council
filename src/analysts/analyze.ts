@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { AnalystConfig, ModelPrice } from "../../config/analysts.ts";
 import type { Filing } from "../filings/load.ts";
-import { answerSchema, checkSources, type Answer, type Check, type NewsResult } from "./answer.ts";
+import { answerSchema, checkSources, normalPe, type Answer, type Check, type NewsResult } from "./answer.ts";
 import { addUsage, cost, noUsage, worstCase, type Budget, type Usage } from "./budget.ts";
 import type { FactSheet } from "./facts.ts";
 import { brief, material, SYSTEM, type AnalystName } from "./prompts.ts";
@@ -17,6 +17,7 @@ export interface MemoRecord {
   model: string;
   answer: Answer | null;
   checks: Check[];
+  normal_pe: number | null;
   fact_sheet: string;
   price: number;
   price_date: string;
@@ -32,6 +33,8 @@ export interface Assignment {
   priceDate: string;
   facts: FactSheet;
   filing: Filing;
+  /** The filing's per-share figures are then on the old basis. */
+  splitSinceFiling: boolean;
   asOf: string;
 }
 
@@ -122,7 +125,7 @@ export async function analyze(
   };
 
   const record = (answer: Answer | null, checks: Check[], error: string | null): MemoRecord => ({
-    ticker: a.ticker, analyst, model: model.id, answer, checks, fact_sheet: a.facts.text,
+    ticker: a.ticker, analyst, model: model.id, answer, checks, normal_pe: answer && normalPe(answer, checks, { ...a, facts: a.facts.facts }), fact_sheet: a.facts.text,
     price: a.price, price_date: a.priceDate, accession: a.filing.accession,
     usage, cost_usd: cost(usage, model, config.search), error,
   });

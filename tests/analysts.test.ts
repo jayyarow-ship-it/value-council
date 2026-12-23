@@ -5,8 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 import { analystConfig as config } from "../config/analysts.ts";
 import { screenConfig } from "../config/screens.ts";
 import { analyze, OutOfBudget, type Assignment, type MemoRecord } from "../src/analysts/analyze.ts";
-import { checkSources, type Answer, type Claim } from "../src/analysts/answer.ts";
+import { checkSources, normalPe, type Answer, type Claim } from "../src/analysts/answer.ts";
 import { Budget, cost, noUsage, typicalCost, worstCase } from "../src/analysts/budget.ts";
+import { newsDate } from "../src/analysts/dates.ts";
 import { buildFactSheet } from "../src/analysts/facts.ts";
 import { reportHtml } from "../src/analysts/report.ts";
 import * as repo from "../src/db/repo.ts";
@@ -25,12 +26,12 @@ const filing: Filing = {
   sections: { "1": "We make “very dull” parts for\nwater pumps in three states.", "7": "Net income included a one-time gain of $1.2 million on the sale of a plant." },
 };
 const facts = buildFactSheet(stock);
-const assignment: Assignment = { ticker: "TEST", price: 80, priceDate: "2026-03-01", facts, filing, asOf: "2026-03-02" };
+const assignment: Assignment = { ticker: "TEST", price: 80, priceDate: "2026-03-01", facts, filing, splitSinceFiling: false, asOf: "2026-03-02" };
 const model = config.models.sonnet;
 
 const claim = (over: Partial<Claim>): Claim => ({ id: "c1", statement: "s", source: "item_7", quote: "", reference: "", ...over });
 const answer = (over: Partial<Answer> = {}): Answer => ({
-  verdict: "WATCH", conviction: 3, thesis: "Fine [c1].", earnings_quality: { latest_year_repeatable: "no", explanation: "A gain [c1]" },
+  verdict: "WATCH", conviction: 3, thesis: "Fine [c1].", earnings_quality: { latest_year_repeatable: "no", explanation: "A gain [c1]", normal_eps: null, normal_eps_claim: "" },
   key_risks: ["Debt"], what_would_change_my_mind: "A lower price",
   claims: [claim({ quote: "included a one-time gain of $1.2 million" })], memo_md: "**Dull** business [c1].", ...over,
 });
@@ -70,28 +71,62 @@ describe("checkSources", () => {
   const check = (c: Partial<Claim>, over: Partial<Answer> = {}) =>
     checkSources(answer({ claims: [claim(c)], ...over }), { sections: filing.sections, facts: facts.facts, news, asOf: "2026-03-02", maxNewsAgeDays: 90 })[0]!;
 
-  it.each<[string, Partial<Claim>, boolean, RegExp]>([
-    ["an exact quote", { quote: "included a one-time gain of $1.2 million" }, true, /Item 7/],
-    ["different punctuation and line breaks", { source: "item_1", quote: '"very dull" parts for water pumps' }, true, /Item 1/],
-    ["the right words credited to the wrong item", { source: "item_1", quote: "a one-time gain of $1.2 million" }, true, /not Item 1 as cited/],
-    ["a changed number", { quote: "included a one-time gain of $1.3 million" }, false, /not in the 10-K/],
-    ["a made-up quote", { quote: "we expect growth to continue forever" }, false, /not in the 10-K/],
-    ["a quote too short to mean anything", { quote: "net income" }, false, /too short/],
-    ["a fact", { source: "data", reference: "eps.2025-12-31" }, true, /\$10\.00/],
-    ["an unknown fact", { source: "data", reference: "ebitda" }, false, /not on the fact sheet/],
-    ["recent news", { source: "news", reference: "https://n.com/new" }, true, /2026-02-01/],
-    ["old news", { source: "news", reference: "https://n.com/old" }, false, /Older than 90/],
-    ["undated news", { source: "news", reference: "https://n.com/undated" }, false, /couldn't be confirmed/],
-    ["a link it never saw", { source: "news", reference: "https://n.com/fake" }, false, /not in the search results/],
-  ])("%s", (_, c, ok, note) => {
-    expect(check(c)).toMatchObject({ ok, note: expect.stringMatching(note) });
+  it.each<[string, Partial<Claim>, "ok" | "unsure" | "bad", RegExp]>([
+    ["an exact quote", { quote: "included a one-time gain of $1.2 million" }, "ok", /Item 7/],
+    ["different punctuation and line breaks", { source: "item_1", quote: '"very dull" parts for water pumps' }, "ok", /Item 1/],
+    ["the right words credited to the wrong item", { source: "item_1", quote: "a one-time gain of $1.2 million" }, "ok", /not Item 1 as cited/],
+    ["a changed number", { quote: "included a one-time gain of $1.3 million" }, "bad", /not in the 10-K/],
+    ["a made-up quote", { quote: "we expect growth to continue forever" }, "bad", /not in the 10-K/],
+    ["a quote too short to mean anything", { quote: "net income" }, "bad", /too short/],
+    ["a fact", { source: "data", reference: "eps.2025-12-31" }, "ok", /\$10\.00/],
+    ["an unknown fact", { source: "data", reference: "ebitda" }, "bad", /not on the fact sheet/],
+    ["recent news", { source: "news", reference: "https://n.com/new" }, "ok", /2026-02-01/],
+    ["old news", { source: "news", reference: "https://n.com/old" }, "bad", /Older than 90/],
+    ["undated news", { source: "news", reference: "https://n.com/undated" }, "unsure", /couldn't be confirmed/],
+    ["a link it never saw", { source: "news", reference: "https://n.com/fake" }, "bad", /not in the search results/],
+  ])("%s", (_, c, status, note) => {
+    expect(check(c)).toMatchObject({ status, note: expect.stringMatching(note) });
   });
 
   it("flags claim ids with no source, and a memo with no sources", () => {
     const ctx = { sections: filing.sections, facts: facts.facts, news, asOf: "2026-03-02", maxNewsAgeDays: 90 };
-    expect(checkSources(answer({ memo_md: "Good [c1, c9]" }), ctx)).toContainEqual(expect.objectContaining({ claim: "c9", ok: false }));
-    const bare = answer({ claims: [], memo_md: "Trust me", thesis: "", earnings_quality: { latest_year_repeatable: "yes", explanation: "" } });
-    expect(checkSources(bare, ctx)).toEqual([expect.objectContaining({ claim: "memo", ok: false })]);
+    expect(checkSources(answer({ memo_md: "Good [c1, c9]" }), ctx)).toContainEqual(expect.objectContaining({ claim: "c9", status: "bad" }));
+    const bare = answer({ claims: [], memo_md: "Trust me", thesis: "", earnings_quality: { latest_year_repeatable: "yes", explanation: "", normal_eps: null, normal_eps_claim: "" } });
+    expect(checkSources(bare, ctx)).toEqual([expect.objectContaining({ claim: "memo", status: "bad" })]);
+  });
+});
+
+describe("newsDate", () => {
+  it.each<[string | null, string, string | null]>([
+    ["October 13, 2026", "https://n.com/a", "2026-10-13"],
+    ["2026-10-13T12:00:00Z", "https://n.com/a", "2026-10-13"],
+    ["2 weeks ago", "https://n.com/a", "2026-12-09"],
+    [null, "https://www.nasdaq.com/press-release/azz-second-quarter-results-2026-10-13", "2026-10-13"],
+    [null, "https://www.morningstar.com/news/pr-newswire/20261013da71287/azz-results", "2026-10-13"],
+    [null, "https://www.fool.com/earnings/call-transcripts/2026/10/14/azz-transcript/", "2026-10-14"],
+    [null, "https://www.benzinga.com/news/26/10/62361597/full-transcript", "2026-10-01"],
+    [null, "https://www.stocktitan.net/news/AZZ/", null],
+    [null, "https://www.sec.gov/Archives/edgar/data/0000008947/000000894726000188/exhibit991q2fy27.htm", null],
+    ["yesterday", "https://n.com/2027/10/14/a", null],
+    [null, "https://n.com/2026-02-31-story", null],
+  ])("%s, %s", (page_age, url, date) => expect(newsDate({ page_age, url }, "2026-12-23")).toBe(date));
+});
+
+describe("normalPe", () => {
+  const quote = "adjusted earnings per share (non-GAAP) $ 187,122 $ 6.19 $ 156,802";
+  const pe = (eps: number | null, c: Partial<Claim> = { quote }, splitSinceFiling = false, status: "ok" | "bad" = "ok") =>
+    normalPe(answer({ claims: [claim(c)], earnings_quality: { latest_year_repeatable: "no", explanation: "", normal_eps: eps, normal_eps_claim: "c1" } }),
+      [{ claim: "c1", status, note: "" }], { price: 126.13, facts: facts.facts, splitSinceFiling });
+  it("divides the price by a figure found in the source", () => {
+    expect(pe(6.19)).toBeCloseTo(20.38);
+    expect(pe(10, { source: "data", reference: "eps.2025-12-31" })).toBeCloseTo(12.61);
+  });
+  it("gives nothing for a figure it can't confirm", () => {
+    expect(pe(7)).toBeNull();
+    expect(pe(null)).toBeNull();
+    expect(pe(6.19, { quote }, false, "bad")).toBeNull();
+    expect(pe(6.19, { quote }, true)).toBeNull(); // the stock split after the filing
+    expect(pe(7.3, { source: "news", reference: "https://n.com/a" })).toBeNull();
   });
 });
 
@@ -100,7 +135,7 @@ describe("analyze", () => {
     const send = vi.fn(async () => message());
     const budget = new Budget(5);
     const memo = await run(send, budget);
-    expect(memo).toMatchObject({ answer: { verdict: "WATCH" }, checks: [{ claim: "c1", ok: true }], error: null, accession: filing.accession });
+    expect(memo).toMatchObject({ answer: { verdict: "WATCH" }, checks: [{ claim: "c1", status: "ok" }], error: null, accession: filing.accession });
     expect(memo.cost_usd).toBeCloseTo(ONE_CALL);
     expect(budget.spent).toBeCloseTo(ONE_CALL);
   });
@@ -124,7 +159,7 @@ describe("analyze", () => {
     const calls: any[] = [];
     const replies = [message({ stop_reason: "pause_turn", content: found as any }), message({}, answer({ claims: [claim({ source: "news", reference: "https://n.com/a" })] }))];
     const memo = await run(async (p: any) => (calls.push(p), replies[calls.length - 1]!));
-    expect(memo.checks).toEqual([expect.objectContaining({ claim: "c1", ok: true })]);
+    expect(memo.checks).toEqual([expect.objectContaining({ claim: "c1", status: "ok" })]);
     expect(calls[1].messages.at(-1)).toEqual({ role: "assistant", content: found });
     expect(memo.cost_usd).toBeCloseTo(2 * ONE_CALL);
   });
@@ -175,7 +210,7 @@ it("cost: known usage, and a worst case above the typical one", () => {
 });
 
 const memoRecord = (over: Partial<Answer> = {}): MemoRecord => ({
-  ticker: "TEST", analyst: "graham", model: model.id, answer: answer(over), checks: [{ claim: "c1", ok: true, note: "Found" }], fact_sheet: "f",
+  ticker: "TEST", analyst: "graham", model: model.id, answer: answer(over), checks: [{ claim: "c1", status: "ok", note: "Found" }], normal_pe: null, fact_sheet: "f",
   price: 80, price_date: "2026-03-01", accession: filing.accession, usage: noUsage(), cost_usd: 0.1, error: null,
 });
 

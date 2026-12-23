@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { daysBetween } from "../lib/dates.ts";
 import { SECTIONS, type SectionId, type Sections } from "../filings/sections.ts";
+import { newsDate } from "./dates.ts";
 import type { FactSheet } from "./facts.ts";
 
 const claim = z.object({
@@ -18,6 +19,8 @@ export const answerSchema = z.object({
   earnings_quality: z.object({
     latest_year_repeatable: z.enum(["yes", "no", "unclear"]),
     explanation: z.string().describe("What in the filing shows whether the latest year's profit can be expected again, with claim ids"),
+    normal_eps: z.number().nullable().describe("Diluted earnings per share for an ordinary year, copied from one of your claims. Null if the material gives no fair figure"),
+    normal_eps_claim: z.string().describe("The id of the claim that figure comes from, or empty"),
   }),
   key_risks: z.array(z.string()),
   what_would_change_my_mind: z.string(),
@@ -27,7 +30,8 @@ export const answerSchema = z.object({
 export type Answer = z.infer<typeof answerSchema>;
 export type Claim = Answer["claims"][number];
 
-export interface Check { claim: string; ok: boolean; note: string }
+/** unsure: the source is real, but its date couldn't be confirmed. */
+export interface Check { claim: string; status: "ok" | "unsure" | "bad"; note: string }
 export interface NewsResult { url: string; title: string; page_age: string | null }
 
 /** Filings mix curly and straight punctuation, and table cells add stray spaces. Neither changes the words. */
@@ -49,32 +53,47 @@ export function checkSources(
   const check = (c: Claim): Omit<Check, "claim"> => {
     if (c.source === "data") {
       const fact = context.facts.get(c.reference);
-      return fact ? { ok: true, note: `${fact.label}: ${fact.value}` } : { ok: false, note: `"${c.reference}" is not on the fact sheet` };
+      return fact ? { status: "ok", note: `${fact.label}: ${fact.value}` } : { status: "bad", note: `"${c.reference}" is not on the fact sheet` };
     }
     if (c.source === "news") {
       const found = context.news.find((n) => n.url === c.reference);
-      if (!found) return { ok: false, note: "This link was not in the search results" };
-      const time = found.page_age ? Date.parse(found.page_age) : NaN;
-      if (Number.isNaN(time)) return { ok: false, note: `${found.title}. The date couldn't be confirmed` };
-      const date = new Date(time).toISOString().slice(0, 10);
+      if (!found) return { status: "bad", note: "This link was not in the search results" };
+      const date = newsDate(found, context.asOf);
+      if (!date) return { status: "unsure", note: `${found.title}. A real link, but its date couldn't be confirmed` };
       const old = daysBetween(date, context.asOf) > context.maxNewsAgeDays;
-      return { ok: !old, note: `${found.title}, ${date}${old ? `. Older than ${context.maxNewsAgeDays} days` : ""}` };
+      return { status: old ? "bad" : "ok", note: `${found.title}, ${date}${old ? `. Older than ${context.maxNewsAgeDays} days` : ""}` };
     }
     const section = SOURCE_SECTION[c.source];
-    if (c.quote.trim().split(/\s+/).length < MIN_QUOTE_WORDS) return { ok: false, note: "The quote is missing or too short to check" };
+    if (c.quote.trim().split(/\s+/).length < MIN_QUOTE_WORDS) return { status: "bad", note: "The quote is missing or too short to check" };
     const quote = normalize(c.quote.trim().replace(/^["“]|["”]$/g, ""));
-    if (text[section]?.includes(quote)) return { ok: true, note: `Found in Item ${section}, ${SECTIONS[section]}` };
+    if (text[section]?.includes(quote)) return { status: "ok", note: `Found in Item ${section}, ${SECTIONS[section]}` };
     const elsewhere = Object.keys(text).find((id) => text[id]!.includes(quote));
     return elsewhere
-      ? { ok: true, note: `Found in Item ${elsewhere}, not Item ${section} as cited` }
-      : { ok: false, note: "This quote is not in the 10-K sections" };
+      ? { status: "ok", note: `Found in Item ${elsewhere}, not Item ${section} as cited` }
+      : { status: "bad", note: "This quote is not in the 10-K sections" };
   };
 
   const checks = answer.claims.map((c) => ({ claim: c.id, ...check(c) }));
   const ids = new Set(answer.claims.map((c) => c.id));
   const prose = [answer.memo_md, answer.thesis, answer.earnings_quality.explanation, answer.what_would_change_my_mind, ...answer.key_risks].join("\n");
   const cited = new Set([...prose.matchAll(/\[(c\d+(?:\s*,\s*c\d+)*)\]/g)].flatMap((m) => m[1]!.split(/\s*,\s*/)));
-  for (const id of cited) if (!ids.has(id)) checks.push({ claim: id, ok: false, note: "Cited in the memo, but no source was given" });
-  if (!cited.size) checks.push({ claim: "memo", ok: false, note: "The memo cites no sources" });
+  for (const id of cited) if (!ids.has(id)) checks.push({ claim: id, status: "bad", note: "Cited in the memo, but no source was given" });
+  if (!cited.size) checks.push({ claim: "memo", status: "bad", note: "The memo cites no sources" });
   return checks;
+}
+
+/**
+ * The P/E on the earnings the analyst calls normal. The analyst picks the
+ * figure and code does the division, but only if the figure is really in a
+ * source that was checked.
+ */
+export function normalPe(answer: Answer, checks: Check[], a: { price: number; facts: FactSheet["facts"]; splitSinceFiling: boolean }): number | null {
+  const { normal_eps: eps, normal_eps_claim: id } = answer.earnings_quality;
+  const source = answer.claims.find((c) => c.id === id);
+  if (eps === null || eps <= 0 || !source || checks.find((c) => c.claim === id)?.status !== "ok") return null;
+  // News is checked for its link, not its words, so a figure from there can't be confirmed.
+  if (source.source === "news" || (source.source !== "data" && a.splitSinceFiling)) return null;
+  const text = source.source === "data" ? a.facts.get(source.reference)!.value : source.quote;
+  const figures = [...text.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => Number(m[0].replaceAll(",", "")));
+  return figures.includes(eps) ? a.price / eps : null;
 }

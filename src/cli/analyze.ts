@@ -9,7 +9,7 @@ import { Budget, typicalCost } from "../analysts/budget.ts";
 import { buildFactSheet } from "../analysts/facts.ts";
 import { ANALYSTS, material, SYSTEM, type AnalystName } from "../analysts/prompts.ts";
 import { FOOTER, reportHtml, sourceSummary } from "../analysts/report.ts";
-import { connect, listCompanies, saveMemo, startAnalystRun } from "../db/repo.ts";
+import { connect, listCompanies, loadScreenData, saveMemo, startAnalystRun } from "../db/repo.ts";
 import { EdgarClient } from "../edgar/client.ts";
 import { loadFiling, missingSections } from "../filings/load.ts";
 import { daysBetween, today } from "../lib/dates.ts";
@@ -72,8 +72,10 @@ main(async () => {
           continue;
         }
         const facts = buildFactSheet(stock);
+        const { splits } = await loadScreenData(db, stock.company);
+        const splitSinceFiling = splits.some((s) => s.date > filing.filed && s.date <= snapshot.priceDate);
         expected += typicalCost(SYSTEM.length + material(facts, filing, asOf).length, model, config, analysts.length);
-        work.push({ stock, assignment: { ticker, price: snapshot.price, priceDate: snapshot.priceDate, facts, filing, asOf } });
+        work.push({ stock, assignment: { ticker, price: snapshot.price, priceDate: snapshot.priceDate, facts, filing, splitSinceFiling, asOf } });
       } catch (error) {
         console.error(`${ticker}: skipped, ${(error as Error).message}`);
       }
@@ -98,7 +100,7 @@ main(async () => {
           memos.push(memo);
           await saveMemo(db, runId, memo);
           console.log(`${memo.ticker.padEnd(6)}${analyst.padEnd(9)}${memo.answer
-            ? `${memo.answer.verdict.padEnd(9)} conviction ${memo.answer.conviction}, repeatable earnings: ${memo.answer.earnings_quality.latest_year_repeatable}, ${sourceSummary(memo)}`
+            ? `${memo.answer.verdict.padEnd(9)} conviction ${memo.answer.conviction}, repeatable earnings: ${memo.answer.earnings_quality.latest_year_repeatable}${memo.normal_pe === null ? "" : `, P/E on normal earnings ${memo.normal_pe.toFixed(1)}`}, ${sourceSummary(memo)}`
             : `failed: ${memo.error}`}, $${memo.cost_usd.toFixed(2)}`);
         } catch (error) {
           stopped = error as Error;

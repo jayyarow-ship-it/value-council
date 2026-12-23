@@ -3,7 +3,7 @@ import type { ScreenedCompany } from "../screens/load.ts";
 import type { Filing } from "../filings/load.ts";
 import { SECTIONS, type SectionId } from "../filings/sections.ts";
 import type { MemoRecord } from "./analyze.ts";
-import type { Answer } from "./answer.ts";
+import type { Answer, Check } from "./answer.ts";
 
 const escape = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -23,6 +23,7 @@ const markdown = new Marked({
 
 const NAMES = { graham: "Graham", lynch: "Lynch", buffett: "Buffett" };
 const VERDICTS: Record<Answer["verdict"], string> = { BUY_ZONE: "Buy zone", WATCH: "Watch", PASS: "Pass" };
+const MARKS = { ok: "✓", unsure: "?", bad: "✗" };
 const REPEATABLE = { yes: "Yes", no: "No", unclear: "Unclear" };
 export const FOOTER = "Idea generation, not investment advice.";
 
@@ -37,26 +38,30 @@ function memoHtml(m: MemoRecord): string {
   const text = (s: string) => cite(escape(s));
   const source = (c: Answer["claims"][number]) => {
     const checks = m.checks.filter((k) => k.claim === c.id);
-    const notes = checks.map((k) => `<span class="${k.ok ? "ok" : "bad"}">${k.ok ? "✓" : "✗"} ${escape(k.note)}</span>`).join("<br>");
+    const notes = checks.map((k) => `<span class="${k.status}">${MARKS[k.status]} ${escape(k.note)}</span>`).join("<br>");
     const link = c.source === "news" && isWeb(c.reference) ? ` <a href="${escape(c.reference)}">link</a>` : "";
     return `<li id="${m.analyst}-${escape(c.id)}"><b>${escape(c.id)}</b> ${escape(c.statement)}` +
       `${c.quote ? `<blockquote>${escape(c.quote)}</blockquote>` : "<br>"}${notes}${link}</li>`;
   };
-  const other = m.checks.filter((k) => !k.ok && !a.claims.some((c) => c.id === k.claim));
+  const other = m.checks.filter((k) => k.status !== "ok" && !a.claims.some((c) => c.id === k.claim));
   return `<section>
 <h2>${name}: ${VERDICTS[a.verdict]} <small>conviction ${a.conviction} of 5</small></h2>
 <p>${text(a.thesis)}</p>
 <p><b>Is the latest year's profit repeatable? ${REPEATABLE[a.earnings_quality.latest_year_repeatable]}.</b> ${text(a.earnings_quality.explanation)}</p>
+${m.normal_pe === null ? "" : `<p><b>P/E on normal earnings: ${m.normal_pe.toFixed(1)}.</b> This uses $${a.earnings_quality.normal_eps!.toFixed(2)} a share, the figure this analyst considers ordinary ${text(`[${a.earnings_quality.normal_eps_claim}]`)}.</p>`}
 ${cite(markdown.parse(a.memo_md) as string)}
 <h3>Key risks</h3><ul>${a.key_risks.map((r) => `<li>${text(r)}</li>`).join("")}</ul>
 <h3>What would change this view</h3><p>${text(a.what_would_change_my_mind)}</p>
 <h3>Sources</h3>
-<p>${sourceSummary(m)}. A tick means the source exists, not that it proves the point.</p>
+<p>${sourceSummary(m).replace("sources: ", "")}. A tick means the source exists, not that it proves the point.</p>
 <ul class="sources">${a.claims.map(source).join("")}${other.map((k) => `<li class="bad">✗ ${escape(k.claim)}: ${escape(k.note)}</li>`).join("")}</ul>
 </section>`;
 }
 
-export const sourceSummary = (m: MemoRecord) => `${m.checks.filter((c) => c.ok).length} of ${m.checks.length} sources checked out`;
+export const sourceSummary = (m: MemoRecord) => {
+  const count = (status: Check["status"]) => m.checks.filter((c) => c.status === status).length;
+  return `sources: ${count("ok")} ✓, ${count("unsure")} undated, ${count("bad")} ✗`;
+};
 
 export function reportHtml(stock: ScreenedCompany, filing: Filing, missing: SectionId[], memos: MemoRecord[], asOf: string): string {
   const { company, snapshot } = stock;
@@ -71,7 +76,7 @@ section { border-top: 1px solid #8886; margin-top: 2.5rem }
 h2 small { font-weight: normal; font-size: .65em }
 blockquote { margin: .3rem 0; padding-left: .8rem; border-left: 3px solid #8886 }
 .sources { font: 14px/1.5 system-ui, sans-serif; padding-left: 0; list-style: none; overflow-wrap: anywhere } .sources li { margin-bottom: .9rem }
-.ok { color: light-dark(#1a6b35, #7fd39b) } .bad { color: light-dark(#a32020, #ff9d94) }
+.ok { color: light-dark(#1a6b35, #7fd39b) } .unsure { color: light-dark(#7a5200, #e6bf6a) } .bad { color: light-dark(#a32020, #ff9d94) }
 </style></head><body>
 <h1>${escape(company.name)} (${escape(company.ticker)})</h1>
 <p>${asOf}. Price $${snapshot.price.toFixed(2)} on ${snapshot.priceDate}. <a href="${escape(filing.url)}">10-K for the year ended ${filing.period_end}</a>.</p>

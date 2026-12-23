@@ -55,7 +55,8 @@ This step calls the Anthropic API, which is billed by use and separately from a 
 
 - **Memos** are saved as web pages in `memos/` and logged in the `memos` table, which refuses edits and deletions.
 - **Spending limit:** a memo isn't started if its worst case could pass the limit. The cost shown is worked out from token counts and the prices in `config/analysts.ts`; the bill in the Anthropic Console is the real figure. A request that fails part-way may be billed without being counted.
-- **Sources:** code checks that every filing quote appears in the 10-K, every number cited is on the fact sheet, and every news link came from a search and is under 90 days old. It can't check that a source proves the point.
+- **Sources:** code checks that every filing quote appears in the 10-K, every number cited is on the fact sheet, and every news link came from a search and is under 90 days old. It can't check that a source proves the point. A `?` marks a real link whose date couldn't be confirmed.
+- **P/E on normal earnings:** when the latest year looks unusual, the analyst can pick a fairer earnings figure from the filing or fact sheet, and code works out the P/E on it.
 - **What the analysts can do:** search the web, and nothing else. They have no access to the database, your files or any account.
 - **10-K sections:** Items 1, 1A and 7. A stock is skipped if Item 1 or 7 can't be found, which happens with companies that don't use the standard headings.
 
