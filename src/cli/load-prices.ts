@@ -26,7 +26,7 @@ main(async () => {
         console.log(`${ticker.padEnd(6)} ${closes} closes, ${splits} splits`);
       } catch (error) {
         if (error instanceof QuotaExceededError) {
-          console.error(`Tiingo quota reached after ${done}. Run again later to continue.`);
+          console.error(`Tiingo quota reached after ${done}. Run again once it resets to continue.\n${error.message}`);
           process.exitCode = 1;
           return;
         }

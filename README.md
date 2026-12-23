@@ -21,6 +21,8 @@ npm run load:prices         # Tiingo, at TIINGO_REQUESTS_PER_HOUR
 npm run screen
 ```
 
+Tiingo's free plan covers 500 different stocks a month, which is not enough for the whole S&P 1500. After upgrading, raise `TIINGO_REQUESTS_PER_HOUR` in `.env`.
+
 Loads resume where they stopped, so an interrupted one can just be run again. `load:fundamentals` refreshes companies older than 6 days and `load:prices` older than 20 hours (`--max-age-hours` changes that).
 
 | Command | Shows |
