@@ -14,11 +14,17 @@
     "load:fundamentals": "tsx src/cli/load-fundamentals.ts",
     "load:prices": "tsx src/cli/load-prices.ts",
     "screen": "tsx src/cli/screen.ts",
-    "coverage": "tsx src/cli/coverage.ts"
+    "coverage": "tsx src/cli/coverage.ts",
+    "check:filings": "tsx src/cli/check-filings.ts",
+    "analyze": "tsx src/cli/analyze.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "cheerio": "^1.2.0",
-    "pg": "^8.23.1"
+    "domhandler": "^6.0.1",
+    "marked": "^18.4.4",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",

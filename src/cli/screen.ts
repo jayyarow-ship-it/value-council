@@ -1,12 +1,12 @@
 import { parseArgs } from "node:util";
 import { main, parseTickers } from "./args.ts";
 import { screenConfig as config } from "../../config/screens.ts";
-import { connect, listCompanies, loadScreenData, saveRun } from "../db/repo.ts";
+import { connect, listCompanies, saveRun } from "../db/repo.ts";
 import { today } from "../lib/dates.ts";
 import { requireEnv } from "../lib/env.ts";
 import type { ScreenName, ScreenResult } from "../screens/result.ts";
-import { funnel, ineligible, SCREENS, type Screened } from "../screens/run.ts";
-import { buildSnapshot } from "../screens/snapshot.ts";
+import { printSkipped, screenCompanies } from "../screens/load.ts";
+import { funnel, SCREENS, type Screened } from "../screens/run.ts";
 
 const MARK = { pass: "✓", fail: "✗", not_evaluated: "?", not_applicable: "–" } as const;
 const cell = (r?: ScreenResult) => (r ? `${r.passed ? "✓ " : "  "}${r.score}` : "");
@@ -40,27 +40,7 @@ main(async () => {
     const unknown = tickers?.filter((t) => !companies.some((c) => c.ticker === t)) ?? [];
     if (unknown.length) console.warn(`Not in the universe: ${unknown.join(", ")}`);
 
-    const stocks: Screened[] = [];
-    const skipped = new Map<string, string[]>();
-    const skip = (reason: string, ticker: string) => skipped.set(reason, [...(skipped.get(reason) ?? []), ticker]);
-    for (const company of companies) {
-      if (company.skip_reason) {
-        skip(company.skip_reason, company.ticker);
-        continue;
-      }
-      const snapshot = buildSnapshot(await loadScreenData(db, company));
-      if (!snapshot) {
-        skip("prices or fundamentals not loaded", company.ticker);
-        continue;
-      }
-      const reason = ineligible(snapshot, config, today());
-      if (reason) {
-        skip(reason.replace(/ (is from|covers) .*/, " is out of date"), company.ticker);
-        continue;
-      }
-      const screens = Object.entries(SCREENS).filter(([name]) => !only || name === only);
-      stocks.push({ ticker: company.ticker, results: screens.map(([, run]) => run(snapshot, config)) });
-    }
+    const { stocks, skipped } = await screenCompanies(db, companies, config, today(), only);
 
     if (tickers) {
       stocks.forEach(printDetail);
@@ -86,7 +66,7 @@ main(async () => {
     }
 
     console.log(`\nScreened ${stocks.length} of ${companies.length}`);
-    for (const [reason, list] of skipped) console.log(`  skipped, ${reason}: ${list.length <= 10 ? list.join(", ") : list.length}`);
+    printSkipped(skipped);
     // Partial runs are for looking around; only full runs are recorded.
     if (!tickers && !only && stocks.length) console.log(`Saved run ${await saveRun(db, config, stocks)}`);
     console.log("Idea generation, not investment advice.");

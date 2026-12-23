@@ -1,6 +1,6 @@
 # Value Council
 
-Screens US stocks the way Graham, Lynch and Buffett would. It generates ideas and never places trades. See [ROADMAP.md](ROADMAP.md); this is Phase 1, data and screens.
+Screens US stocks the way Graham, Lynch and Buffett would. It generates ideas and never places trades. See [ROADMAP.md](ROADMAP.md); Phases 1 (data and screens) and 2 (analysts) are built.
 
 ## Setup
 
@@ -33,6 +33,31 @@ Loads resume where they stopped, so an interrupted one can just be run again. `l
 | `npm run coverage` | How complete each metric is |
 
 Only a full `npm run screen` is saved to `screen_results`.
+
+## Analysts
+
+Three Claude analysts, using the principles of Graham, Lynch and Buffett, each read a stock's numbers and its latest 10-K, search recent news, and write a memo with a verdict: buy zone, watch or pass.
+
+```bash
+npm run check:filings                               # free: shows what was read from ten 10-Ks
+npm run analyze -- --ticker DECK,BKE,AZZ --dry-run  # free: shows the expected cost
+npm run analyze -- --ticker DECK,BKE,AZZ
+```
+
+This step calls the Anthropic API, which is billed by use and separately from a Claude subscription. Sign in with `ant auth login`, or set `ANTHROPIC_API_KEY` in `.env` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)).
+
+| Option | Does |
+|---|---|
+| `--top 10` | Takes the best candidates from the screens instead of named stocks |
+| `--max-spend 2` | Changes the spending limit in dollars (default 5) |
+| `--model opus` | Uses the stronger model (default `sonnet`) |
+| `--analyst graham` | Runs one analyst |
+
+- **Memos** are saved as web pages in `memos/` and logged in the `memos` table, which refuses edits and deletions.
+- **Spending limit:** a memo isn't started if its worst case could pass the limit. The cost shown is worked out from token counts and the prices in `config/analysts.ts`; the bill in the Anthropic Console is the real figure. A request that fails part-way may be billed without being counted.
+- **Sources:** code checks that every filing quote appears in the 10-K, every number cited is on the fact sheet, and every news link came from a search and is under 90 days old. It can't check that a source proves the point.
+- **What the analysts can do:** search the web, and nothing else. They have no access to the database, your files or any account.
+- **10-K sections:** Items 1, 1A and 7. A stock is skipped if Item 1 or 7 can't be found, which happens with companies that don't use the standard headings.
 
 ## How the numbers work
 

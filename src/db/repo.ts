@@ -1,4 +1,6 @@
 import pg from "pg";
+import type { MemoRecord } from "../analysts/analyze.ts";
+import type { Filing } from "../filings/load.ts";
 import type { ScreenResult } from "../screens/result.ts";
 import { METRICS, type Close, type Company, type FundamentalYear, type Split } from "../types.ts";
 
@@ -115,4 +117,36 @@ export async function saveRun(db: Db, config: object, stocks: { ticker: string; 
     ),
   );
   return runId;
+}
+
+export async function getFiling(db: Db, accession: string): Promise<Filing | null> {
+  const { rows } = await db.query<Filing>(
+    `select accession, cik, form, period_end::text as period_end, filed::text as filed, url, sections
+     from filings where accession = $1`,
+    [accession],
+  );
+  return rows[0] ?? null;
+}
+
+export const saveFiling = (db: Db, filing: Filing) =>
+  upsert(db, "filings", ["accession"], ["accession", "cik", "form", "period_end", "filed", "url", "sections"], [filing]);
+
+export async function startAnalystRun(db: Db, config: object): Promise<string> {
+  const { rows } = await db.query<{ run_id: string }>("insert into analyst_runs (config) values ($1::jsonb) returning run_id", [JSON.stringify(config)]);
+  return rows[0]!.run_id;
+}
+
+/** A plain insert: past memos can't be overwritten. */
+export async function saveMemo(db: Db, runId: string, memo: MemoRecord) {
+  const row = {
+    ...memo, run_id: runId,
+    verdict: memo.answer?.verdict ?? null, conviction: memo.answer?.conviction ?? null,
+    memo_md: memo.answer?.memo_md ?? null, memo_json: memo.answer,
+  };
+  const columns = ["run_id", "ticker", "analyst", "model", "verdict", "conviction", "memo_md", "memo_json", "checks",
+    "fact_sheet", "price", "price_date", "accession", "usage", "cost_usd", "error"];
+  await db.query(
+    `insert into memos (${columns.join(", ")}) select ${columns.join(", ")} from jsonb_populate_record(null::memos, $1::jsonb)`,
+    [JSON.stringify(row)],
+  );
 }
