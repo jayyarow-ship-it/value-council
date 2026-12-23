@@ -21,6 +21,7 @@ export const screenConfig = {
   netnet: { maxPriceToNcav: 2 / 3 },
   lynch: {
     growthYears: 5,
+    growthAverageYears: 3, // years averaged at each end of the growth period
     maxPeg: 1,
     minDividendAdjusted: 1.5,
     maxDebtToEquity: 0.5,

@@ -38,7 +38,8 @@ Only a full `npm run screen` is saved to `screen_results`.
 
 - **Thresholds** are all in `config/screens.ts`.
 - **Statuses:** ✓ pass, ✗ fail, ? data missing (blocks a full pass), – doesn't apply (ignored).
-- **Scores:** core tests count equally. A miss earns partial credit that reaches zero 50% from the threshold. Each bonus test passed adds 5, up to 100.
+- **Scores:** core tests count equally. A miss earns partial credit that reaches zero 50% from the threshold. Each bonus test passed adds 5. Only a full pass reaches 100.
+- **Lynch's growth rate** is the lower of two five-year measures: three-year averages at each end, and the latest year against the best of the three earlier ones. A rebound from a bad year doesn't count as growth.
 - **Splits:** figures are stored as filed and adjusted when screening. Only splits after a figure's own filing date apply.
 - **Annual data only:** P/E and balance sheet tests use the last 10-K, not the trailing twelve months.
 - **Skipped:** banks, insurers, REITs and SPACs.

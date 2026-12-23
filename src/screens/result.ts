@@ -50,10 +50,12 @@ export function summarize(screen: ScreenName, tests: TestResult[], config: Scree
   const core = tests.filter((t) => !t.bonus && t.status !== "not_applicable");
   const base = core.length ? (100 * core.reduce((sum, t) => sum + t.credit, 0)) / core.length : 0;
   const bonus = config.scoring.bonusPoints * tests.filter((t) => t.bonus && t.status === "pass").length;
+  const passed = core.length > 0 && core.every((t) => t.status === "pass");
   return {
     screen,
-    passed: core.length > 0 && core.every((t) => t.status === "pass"),
-    score: Math.round(Math.min(100, base + bonus) * 10) / 10,
+    passed,
+    // Only a full pass scores 100, however many bonus points a near miss collects.
+    score: Math.round(Math.min(passed ? 100 : 99.9, base + bonus) * 10) / 10,
     tests,
     ...(tags && { tags }),
   };
