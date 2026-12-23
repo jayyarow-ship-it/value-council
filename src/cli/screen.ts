@@ -5,13 +5,16 @@ import { connect, listCompanies, saveRun } from "../db/repo.ts";
 import { today } from "../lib/dates.ts";
 import { requireEnv } from "../lib/env.ts";
 import type { ScreenName, ScreenResult } from "../screens/result.ts";
-import { printSkipped, screenCompanies } from "../screens/load.ts";
+import { describeJump, profitJump } from "../screens/one-off.ts";
+import { printSkipped, screenCompanies, type ScreenedCompany } from "../screens/load.ts";
 import { funnel, SCREENS, type Screened } from "../screens/run.ts";
 
 const MARK = { pass: "✓", fail: "✗", not_evaluated: "?", not_applicable: "–" } as const;
 const cell = (r?: ScreenResult) => (r ? `${r.passed ? "✓ " : "  "}${r.score}` : "");
 
-function printDetail({ ticker, results }: Screened) {
+function printDetail({ ticker, results, snapshot }: ScreenedCompany) {
+  const jump = profitJump(snapshot, config);
+  if (jump) console.log(`\n⚠ ${ticker}: possible one-off profit, ${describeJump(jump, config)}`);
   for (const r of results) {
     console.log(`\n${ticker} ${r.screen}: ${r.passed ? "PASS" : "no pass"}, score ${r.score}${r.tags?.category ? `, ${r.tags.category}` : ""}`);
     for (const t of r.tests) {
@@ -46,6 +49,7 @@ main(async () => {
       stocks.forEach(printDetail);
     } else {
       const names = new Map(companies.map((c) => [c.ticker, c.name]));
+      const jumps = new Map(stocks.map((s) => [s.ticker, profitJump(s.snapshot, config)]));
       const table = (rows: Screened[]) =>
         console.table(rows.map((s) => {
           const by = (n: ScreenName) => s.results.find((r) => r.screen === n);
@@ -53,6 +57,7 @@ main(async () => {
             Ticker: s.ticker, Name: names.get(s.ticker)!.slice(0, 28),
             Graham: cell(by("graham")), Lynch: cell(by("lynch")), Buffett: cell(by("buffett")),
             Category: by("lynch")?.tags?.category ?? "",
+            Warning: jumps.get(s.ticker) ? "⚠ one-off profit?" : "",
           };
         }));
       if (only !== "netnet") {
@@ -60,6 +65,9 @@ main(async () => {
         const shown = values["near-misses"] ? candidates.filter((c) => !c.best.passed) : candidates;
         console.log(values["near-misses"] ? "\nNear misses" : "\nCandidates (✓ = full pass)");
         shown.length ? table(shown) : console.log("None");
+        const flagged = shown.filter((s) => jumps.get(s.ticker));
+        if (flagged.length) console.log("⚠ The latest profit is far above recent years, so the stock may only look cheap:");
+        for (const s of flagged) console.log(`  ${s.ticker}: ${describeJump(jumps.get(s.ticker)!, config)}`);
       }
       const netnets = stocks.filter((s) => s.results.some((r) => r.screen === "netnet" && r.passed));
       if (netnets.length) console.log(`\nNet-nets, often cheap for a reason: ${netnets.map((s) => s.ticker).join(", ")}`);

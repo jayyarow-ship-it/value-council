@@ -3,6 +3,7 @@ import { screenConfig as config } from "../config/screens.ts";
 import { buffett, intrinsicValue } from "../src/screens/buffett.ts";
 import { graham, netNet } from "../src/screens/graham.ts";
 import { categorize, epsGrowth, lynch } from "../src/screens/lynch.ts";
+import { profitJump } from "../src/screens/one-off.ts";
 import { funnel, ineligible } from "../src/screens/run.ts";
 import type { Snapshot } from "../src/screens/snapshot.ts";
 import type { FundamentalYear } from "../src/types.ts";
@@ -44,6 +45,27 @@ describe("Graham", () => {
     ["G7", "negative equity", "fail", snapshot({}, { total_equity: -1 })],
     ["G7", "no market cap", "not_evaluated", snapshot({ marketCap: null })],
   ])("%s: %s -> %s", (id, _what, status, s) => expect(outcome(graham(s, config), id).status).toBe(status));
+});
+
+describe("profitJump", () => {
+  // Newest first. Net income follows EPS on 30M shares.
+  const jump = (e: (number | null)[], revenue: number[]) =>
+    profitJump(withYears((y, i) => ({ ...y, eps_diluted: e[i]!, net_income: e[i] === null ? null : e[i]! * 30e6, revenue: revenue[i]! }), e.length), config);
+  const flat = [1e9, 1e9, 1e9, 1e9];
+  it("flags AZZ's joint venture gain", () => {
+    const j = jump([10.5, 1.79, 3.46, -2.45], [1.65e9, 1.58e9, 1.54e9, 1.32e9]);
+    expect(j).toMatchObject({ eps: 10.5, bestEps: 3.46 });
+    expect(j!.epsTimes).toBeCloseTo(3.03);
+  });
+  it("flags a first profit after losses", () => expect(jump([1, -1, -2, -1], flat)).toMatchObject({ epsTimes: null }));
+  it.each<[string, (number | null)[], number[]]>([
+    ["fast growth at a steady margin", [4.9, 2.94, 1.19, 0.17], [2.16e9, 1.3e9, 0.6e9, 0.27e9]],
+    ["ordinary growth", [7, 6.3, 4.9, 3.2], flat],
+    ["a rebound to an old level", [5, 1, 1, 4.9], flat],
+    ["a loss", [-1, -2, -2, -2], flat],
+    ["a missing year", [10, 2, null, 2], flat],
+    ["a short record", [10, 2, 2], flat],
+  ])("leaves %s alone", (_, e, revenue) => expect(jump(e, revenue)).toBeNull());
 });
 
 describe("Net-net", () => {

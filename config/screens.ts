@@ -7,6 +7,8 @@ export const screenConfig = {
     bonusPoints: 5,
   },
   funnel: { minScore: 85, maxCandidates: 30 },
+  /** Warns when EPS and net margin are both this many times their best of the earlier years. */
+  profitJump: { years: 3, minTimes: 1.5 },
   graham: {
     minRevenue: 2e9,
     minCurrentRatio: 2,

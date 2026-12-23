@@ -66,6 +66,7 @@ This step calls the Anthropic API, which is billed by use and separately from a 
 - **Statuses:** ✓ pass, ✗ fail, ? data missing (blocks a full pass), – doesn't apply (ignored).
 - **Scores:** core tests count equally. A miss earns partial credit that reaches zero 50% from the threshold. Each bonus test passed adds 5. Only a full pass reaches 100.
 - **Lynch's growth rate** is the lower of two five-year measures: three-year averages at each end, and the latest year against the best of the three earlier ones. A rebound from a bad year doesn't count as growth.
+- **One-off profits:** a ⚠ means earnings per share and profit margin are both at least 1.5 times their best of the previous three years. It's a reason to look closer and doesn't change the score. Smaller one-offs, and ones that only affect cash flow, aren't caught.
 - **Splits:** figures are stored as filed and adjusted when screening. Only splits after a figure's own filing date apply.
 - **Annual data only:** P/E and balance sheet tests use the last 10-K, not the trailing twelve months.
 - **Skipped:** banks, insurers, REITs and SPACs.

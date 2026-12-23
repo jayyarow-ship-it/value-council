@@ -15,6 +15,7 @@ import { loadFiling, missingSections } from "../filings/load.ts";
 import { daysBetween, today } from "../lib/dates.ts";
 import { requireEnv } from "../lib/env.ts";
 import { printSkipped, screenCompanies, type ScreenedCompany } from "../screens/load.ts";
+import { describeJump, profitJump } from "../screens/one-off.ts";
 import { funnel } from "../screens/run.ts";
 
 const usage = "Say which stocks: npm run analyze -- --ticker DECK,BKE,AZZ (or --top 10)";
@@ -83,6 +84,10 @@ main(async () => {
     if (!work.length) return console.log("Nothing to analyze");
     console.log(`\nMemos to write: ${work.length * analysts.length}, on ${work.map((w) => w.assignment.ticker).join(", ")} with ${model.id}`);
     console.log(`Expected cost about $${expected.toFixed(2)}, limit $${limit.toFixed(2)}`);
+    for (const { stock } of work) {
+      const jump = profitJump(stock.snapshot, screenConfig);
+      if (jump) console.log(`⚠ ${stock.ticker}: possible one-off profit, ${describeJump(jump, screenConfig)}`);
+    }
     if (values["dry-run"]) return console.log("Dry run: nothing was sent or spent");
 
     const send = sendWith(new Anthropic());

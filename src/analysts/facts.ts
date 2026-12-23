@@ -1,4 +1,6 @@
 import { dividendPerShare, totalDebt } from "../screens/result.ts";
+import { screenConfig } from "../../config/screens.ts";
+import { describeJump, profitJump } from "../screens/one-off.ts";
 import { ownerEarnings } from "../screens/buffett.ts";
 import type { ScreenedCompany } from "../screens/load.ts";
 import type { FundamentalYear } from "../types.ts";
@@ -61,6 +63,8 @@ export function buildFactSheet({ company, snapshot: s, results }: ScreenedCompan
     }
     if (year.notes.length) lines.push(`  Data notes: ${year.notes.join("; ")}`);
   });
+  const jump = profitJump(s, screenConfig);
+  if (jump) lines.push("", add("profit_jump", "Possible one-off profit, find out why", describeJump(jump, screenConfig)));
   lines.push("", "SCREEN RESULTS (rule-based tests, run by code)");
   for (const r of results) {
     lines.push(`${r.screen}: ${r.passed ? "passes every test" : "does not pass every test"}, score ${r.score}${r.tags?.category ? `, category guess: ${r.tags.category}` : ""}`);
