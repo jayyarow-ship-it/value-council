@@ -10,7 +10,7 @@ const replies = (...statuses: number[]) => {
   const calls: string[] = [];
   const fetchFn = (async (url: string) => {
     calls.push(url);
-    return new Response("date,close,splitFactor\n2026-01-02,10.5,1.0\n", { status: statuses[Math.min(calls.length, statuses.length) - 1] });
+    return new Response("date,close,adjClose,splitFactor\n2026-01-02,10.5,10.4,1.0\n", { status: statuses[Math.min(calls.length, statuses.length) - 1] });
   }) as typeof fetch;
   return { fetchFn, calls };
 };
@@ -49,9 +49,10 @@ describe("Tiingo", () => {
     clean === null ? expect(result).toBeNull() : expect(result).toBeCloseTo(clean, 6);
   });
   it("parses closes and splits", () => {
-    expect(parseTiingoCsv("date,close,splitFactor\n2014-06-06,645.57,1.0\n2014-06-09,93.7,7.000007\n")).toEqual({
+    expect(parseTiingoCsv("date,close,adjClose,splitFactor\n2014-06-06,645.57,20.1,1.0\n2014-06-09,93.7,20.4,7.000007\n")).toEqual({
       closes: [{ date: "2014-06-06", close: 645.57 }, { date: "2014-06-09", close: 93.7 }],
       splits: [{ date: "2014-06-09", factor: 7 }],
+      adjusted: [20.1, 20.4],
     });
   });
   it("rejects a response that isn't price data", () => expect(() => parseTiingoCsv("<html>Maintenance</html>")).toThrow("no date column"));

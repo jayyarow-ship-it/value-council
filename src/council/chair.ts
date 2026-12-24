@@ -6,6 +6,8 @@ import { isFatal, jsonFormat, OutOfBudget, parseJson, readUsage, type Send } fro
 import { priceConflict } from "../analysts/answer.ts";
 import { addUsage, cost, estimateTokens, noUsage, type Budget, type Usage } from "../analysts/budget.ts";
 import { ANALYSTS, type AnalystName } from "../analysts/prompts.ts";
+import { scorecardConfig } from "../../config/scorecard.ts";
+import { analystPlan, describePlan } from "../ideas/plan.ts";
 import type { Ranked, Vote } from "./rank.ts";
 
 export const CHAIR_SYSTEM = `You chair a council of three stock analysts who follow the principles of Benjamin Graham, Peter Lynch and Warren Buffett. They worked separately. You read their memos and write a one-page brief for a private investor who is not a finance professional and has a few minutes. Nobody trades on it automatically.
@@ -20,6 +22,9 @@ For each stock
 - Find the one assumption the buy-below prices depend on most, and judge whether it holds. Be suspicious of "normal earnings" that are far from the latest year, taken from a year long ago or adjusted by management.
 - Give one next step the reader can do in under an hour that would tell them the most. Name the document or number to look for.
 
+Your pick
+- In "pick", name the one stock you would put your own name to at today's price, or null. It goes on a public scorecard against an S&P 500 fund, so null is the right answer most weeks. Pick only a stock that meets at least one analyst's limit and whose key assumption holds.
+
 Rules
 - Use only what is in the memos and the ranking. You can't look anything up. If the memos leave something open, say so.
 - Copy figures exactly as given and don't calculate new ones. Code checks that each figure appears in the material.
@@ -30,6 +35,7 @@ Rules
 
 export const chairSchema = z.object({
   overview: z.string().describe("Two to four sentences: what stands out across the list, and whether anything deserves the reader's time now"),
+  pick: z.string().nullable().describe("The ticker of the one stock worth buying at today's price, or null"),
   stocks: z.array(z.object({
     ticker: z.string(),
     headline: z.string().describe("The idea in one plain sentence of at most 20 words, without citations"),
@@ -59,6 +65,8 @@ function memoText({ analyst, memo, buyBelow }: Vote, price: number): string {
     `Verdict: ${a.verdict}. Waiting for: ${a.waiting_for}${a.open_question ? ` (${a.open_question})` : ""}.`,
     buyBelow === null ? "Buy-below price: none." : `Buy-below price: ${dollars(buyBelow)}, which is ${a.max_pe} times normal earnings.`,
     `Reason for that P/E: ${a.max_pe_reason}`,
+    ...(a.verdict === "PASS" ? [] : [`Exit plan from today's price: ${describePlan(analystPlan(analyst, a, price, scorecardConfig), price)}.`]),
+    ...(a.bad_case ? [`Bad case: ${a.bad_case.reason} Good case: ${a.good_case.reason} Proved wrong if: ${a.wrong_if}`] : []), // not in older memos
     eps === null ? "Normal earnings per share: none given." : `Normal earnings per share: ${dollars(eps)} [${epsClaim}].`,
     ...(conflict ? [`Code found a contradiction: ${conflict}.`] : []),
     `Is the latest year repeatable? ${a.earnings_quality.latest_year_repeatable}. ${a.earnings_quality.explanation}`,
@@ -122,10 +130,17 @@ export function unknownFigures(text: string, material: string): string[] {
 const words = (b: StockBrief) => [b.headline, b.summary, b.disagreement, b.key_assumption, b.next_step].join("\n");
 
 /** Problems a reader should know about, by ticker. The overview's are under "". */
+/** The chair's pick, if it was written up and is within at least one analyst's limit. */
+export function chairPick(answer: ChairAnswer | null, ranked: Ranked[]): Ranked | null {
+  if (!answer?.stocks.some((s) => s.ticker === answer.pick)) return null;
+  return ranked.find((r) => r.ticker === answer.pick && r.under > 0) ?? null;
+}
+
 export function checkBrief(answer: ChairAnswer, ranked: Ranked[], top: number): Record<string, string[]> {
   const problems: Record<string, string[]> = {};
   const add = (ticker: string, note: string) => (problems[ticker] ??= []).push(note);
   for (const figure of unknownFigures(answer.overview, chairMaterial(ranked, top))) add("", `${figure} is not in the memos`);
+  if (answer.pick !== null && !chairPick(answer, ranked)) add("", `the pick, ${answer.pick}, doesn't meet any analyst's limit or isn't written up, so it isn't logged`);
   for (const b of answer.stocks) {
     const stock = ranked.find((r) => r.ticker === b.ticker)!;
     const text = words(b);

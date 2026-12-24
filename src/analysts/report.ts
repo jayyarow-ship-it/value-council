@@ -3,6 +3,8 @@ import type { ScreenedCompany } from "../screens/load.ts";
 import type { Filing } from "../filings/load.ts";
 import { SECTIONS, type SectionId } from "../filings/sections.ts";
 import type { MemoRecord } from "./analyze.ts";
+import { scorecardConfig } from "../../config/scorecard.ts";
+import { analystPlan, describePlan } from "../ideas/plan.ts";
 import { priceConflict, type Answer, type Check } from "./answer.ts";
 
 export const escape = (s: string) =>
@@ -53,11 +55,14 @@ function memoHtml(m: MemoRecord): string {
   const price = m.buy_below === null
     ? `<b>No buy-below price.</b> ${text(a.max_pe_reason)}`
     : `<b>B${priceGap(m.buy_below, m.price).slice(1)}.</b> That is ${a.max_pe} times normal earnings. ${text(a.max_pe_reason)}`;
+  const exit = a.verdict === "PASS" ? "" : `<p><b>If you bought at $${m.price.toFixed(2)}:</b> ${escape(describePlan(analystPlan(m.analyst, a, m.price, scorecardConfig), m.price))}.</p>
+<ul><li><b>Bad case:</b> ${text(a.bad_case.reason)}</li><li><b>Good case:</b> ${text(a.good_case.reason)}</li><li><b>Proved wrong if:</b> ${text(a.wrong_if)}</li></ul>`;
   return `<section id="${m.analyst}">
 <h2>${name}: ${VERDICTS[a.verdict]} <small>conviction ${a.conviction} of 5</small></h2>
 <p>${text(a.thesis)}</p>
 <p>${price}</p>
 ${conflict ? `<p class="bad">${escape(conflict)}.</p>` : ""}
+${exit}
 ${a.waiting_for === "question" && a.open_question ? `<p><b>Waiting for an answer:</b> ${text(a.open_question)}</p>` : ""}
 <p><b>Is the latest year's profit repeatable? ${REPEATABLE[a.earnings_quality.latest_year_repeatable]}.</b> ${text(a.earnings_quality.explanation)}</p>
 ${m.normal_pe === null ? "" : `<p><b>P/E on normal earnings: ${m.normal_pe.toFixed(1)}.</b> This uses $${a.earnings_quality.normal_eps!.toFixed(2)} a share, the figure this analyst considers ordinary ${text(`[${a.earnings_quality.normal_eps_claim}]`)}.</p>`}

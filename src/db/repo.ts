@@ -207,14 +207,14 @@ export async function saveCouncil(db: Db, runId: string | null, config: object, 
   // One statement, so a brief is never saved without its ranking.
   const { rows } = await db.query<{ council_id: string }>(
     `with council as (
-       insert into councils (run_id, config, model, overview, usage, cost_usd, error)
-       values ($1, $2::jsonb, $3, $4, $5::jsonb, $6, $7) returning council_id
+       insert into councils (run_id, config, model, overview, usage, cost_usd, error, pick)
+       values ($1, $2::jsonb, $3, $4, $5::jsonb, $6, $7, $9) returning council_id
      ), listed as (
        insert into shortlist (council_id, ticker, rank, price, price_date, analysts_under, average_drop, brief, problems, memo_ids)
        select c.council_id, s.ticker, s.rank, s.price, s.price_date, s.analysts_under, s.average_drop, s.brief, s.problems, s.memo_ids
        from council c, jsonb_populate_recordset(null::shortlist, $8::jsonb) s
      )
      select council_id from council`,
-    [runId, JSON.stringify(config), c.model, c.answer?.overview ?? null, JSON.stringify(c.usage), c.cost_usd, c.error, JSON.stringify(shortlist)]);
+    [runId, JSON.stringify(config), c.model, c.answer?.overview ?? null, JSON.stringify(c.usage), c.cost_usd, c.error, JSON.stringify(shortlist), c.answer?.pick ?? null]);
   return rows[0]!.council_id;
 }

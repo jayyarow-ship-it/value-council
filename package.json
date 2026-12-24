@@ -17,7 +17,12 @@
     "coverage": "tsx src/cli/coverage.ts",
     "check:filings": "tsx src/cli/check-filings.ts",
     "analyze": "tsx src/cli/analyze.ts",
-    "council": "tsx src/cli/council.ts"
+    "council": "tsx src/cli/council.ts",
+    "idea": "tsx src/cli/idea.ts",
+    "scorecard": "tsx src/cli/scorecard.ts",
+    "daily": "tsx src/cli/daily.ts",
+    "weekly": "tsx src/cli/weekly.ts",
+    "schedule": "tsx src/cli/schedule.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

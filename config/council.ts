@@ -14,6 +14,6 @@ export const councilConfig = {
   maxOutputTokens: 16_000,
   retries: 1,
   /** Bump when the instructions or the ranking change. */
-  promptVersion: 3,
+  promptVersion: 4,
 };
 export type CouncilConfig = typeof councilConfig;

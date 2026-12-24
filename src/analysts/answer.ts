@@ -12,6 +12,12 @@ const claim = z.object({
   reference: z.string().describe("For data: the id in square brackets on the fact sheet, without the brackets. For news: the full URL from your search results. For a filing: empty"),
 });
 
+const priceCase = (what: string) => z.object({
+  eps: z.number().nullable().describe(`Earnings per share in ${what}, about two years out. Null if you can't say`),
+  pe: z.number().nullable().describe("The P/E investors would likely pay then, or null"),
+  reason: z.string().describe("What happens in this case, in one or two sentences, with claim ids where they apply"),
+});
+
 export const answerSchema = z.object({
   verdict: z.enum(["BUY_ZONE", "WATCH", "PASS"]),
   conviction: z.literal([1, 2, 3, 4, 5]).describe("Confidence in the verdict, 5 is highest"),
@@ -26,6 +32,9 @@ export const answerSchema = z.object({
   max_pe_reason: z.string().describe("Why that P/E and not a higher or lower one, in one or two sentences"),
   waiting_for: z.enum(["price", "question", "nothing"]),
   open_question: z.string().describe("If waiting for a question: the question, and where and when the answer should appear. Otherwise empty"),
+  bad_case: priceCase("a realistic bad case"),
+  good_case: priceCase("a realistic good case"),
+  wrong_if: z.string().describe("The one event or number that would prove the idea wrong whatever the price does, in one sentence"),
   key_risks: z.array(z.string()),
   what_would_change_my_mind: z.string(),
   claims: z.array(claim).describe("Every factual claim the memo relies on"),

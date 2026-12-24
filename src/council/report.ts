@@ -1,5 +1,7 @@
 import { escape, NAMES, page, VERDICTS } from "../analysts/report.ts";
-import { mapReferences, type CouncilRecord, type StockBrief } from "./chair.ts";
+import { chairPick, mapReferences, type CouncilRecord, type StockBrief } from "./chair.ts";
+import { scorecardConfig } from "../../config/scorecard.ts";
+import { analystPlan, chairPlan, describePlan } from "../ideas/plan.ts";
 import type { Ranked, Vote } from "./rank.ts";
 
 const HOLDS = { yes: "looks sound", no: "looks weak", unclear: "can't tell" };
@@ -34,8 +36,15 @@ ${warning(r.ticker)}
 <p><b>Where they clash:</b> ${text(b.disagreement, r)}</p>
 <p><b>What it rests on (${HOLDS[b.assumption_holds]}):</b> ${text(b.key_assumption, r)}</p>
 <p><b>Next step:</b> ${text(b.next_step, r)}</p>
+${plans(r)}
 </section>`;
   };
+  const plans = (r: Ranked) => {
+    const met = r.votes.filter((v) => v.drop === 0);
+    return met.length === 0 ? "" : `<p><b>Exit plan from $${r.price.toFixed(2)}:</b></p><ul>${met.map(({ analyst, memo }) =>
+      `<li>${NAMES[analyst]}: ${escape(describePlan(analystPlan(analyst, memo!.answer!, r.price, scorecardConfig), r.price))}</li>`).join("")}</ul>`;
+  };
+  const picked = chairPick(council.answer, ranked);
   const cell = (v: Vote) => {
     const memoPage = pageOf(v);
     return memoPage ? `<a href="${memoPage}#${v.analyst}">${voteCell(v)}</a>` : voteCell(v);
@@ -44,6 +53,7 @@ ${warning(r.ticker)}
   return page(`Value Council, ${asOf}`, `<h1>Value Council</h1>
 <p>${asOf}. Prices from ${dates.join(" and ")}.</p>
 ${council.answer ? `<p>${text(council.answer.overview)}</p>${warning("")}` : `<p class="bad">No brief: ${escape(council.error ?? "unknown problem")}</p>`}
+${council.answer ? `<p><b>The chair's pick: ${picked ? `${escape(picked.name)}, ${escape(describePlan(chairPlan(picked, scorecardConfig), picked.price))}` : "nothing at today's prices"}.</b></p>` : ""}
 <div class="scroll"><table>
 <tr><th></th><th>Stock</th><th>Today</th>${ranked[0]!.votes.map((v) => `<th>${NAMES[v.analyst]}</th>`).join("")}</tr>
 ${ranked.map((r, i) => `<tr><td>${i + 1}</td><td>${escape(r.ticker)}</td><td>$${r.price.toFixed(2)}</td>${r.votes.map((v) => `<td${v.drop === 0 ? ' class="ok"' : ""}>${cell(v)}</td>`).join("")}</tr>`).join("\n")}

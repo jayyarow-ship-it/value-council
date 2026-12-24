@@ -1,3 +1,4 @@
+import { requireEnv } from "../lib/env.ts";
 import { createHttp, HttpError, type HttpGet } from "../lib/http.ts";
 import { QuotaExceededError, UnknownTickerError, type PriceHistory, type PriceProvider } from "./provider.ts";
 
@@ -27,12 +28,15 @@ export function parseTiingoCsv(csv: string): PriceHistory {
     if (i < 0) throw new Error(`Tiingo response has no ${name} column: ${csv.slice(0, 200)}`);
     return i;
   };
-  const [date, close, split] = [at("date"), at("close"), at("splitFactor")];
-  const history: PriceHistory = { closes: [], splits: [] };
+  const [date, close, adjusted, split] = [at("date"), at("close"), at("adjClose"), at("splitFactor")];
+  const history: PriceHistory = { closes: [], splits: [], adjusted: [] };
   for (const line of lines) {
     const cells = line.split(",");
     const day = cells[date]!.slice(0, 10);
-    if (Number(cells[close]) > 0) history.closes.push({ date: day, close: Number(cells[close]) });
+    if (Number(cells[close]) > 0) {
+      history.closes.push({ date: day, close: Number(cells[close]) });
+      history.adjusted.push(Number(cells[adjusted]));
+    }
     const factor = cleanSplitFactor(Number(cells[split]));
     if (factor !== null) history.splits.push({ date: day, factor });
   }
@@ -51,7 +55,7 @@ export class TiingoProvider implements PriceProvider {
   }
 
   async history(ticker: string, from: string): Promise<PriceHistory> {
-    const query = new URLSearchParams({ startDate: from, format: "csv", columns: "date,close,splitFactor" });
+    const query = new URLSearchParams({ startDate: from, format: "csv", columns: "date,close,adjClose,splitFactor" });
     try {
       return parseTiingoCsv(await this.get(`https://api.tiingo.com/tiingo/daily/${encodeURIComponent(ticker)}/prices?${query}`));
     } catch (error) {
@@ -61,3 +65,6 @@ export class TiingoProvider implements PriceProvider {
     }
   }
 }
+
+/** For a handful of stocks: one a second, rather than spreading the hourly allowance over the hour. */
+export const quickTiingo = () => new TiingoProvider(requireEnv("TIINGO_API_KEY"), 3600);

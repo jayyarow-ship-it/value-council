@@ -4,6 +4,8 @@ export interface PriceHistory {
   /** Oldest first, not split-adjusted. */
   closes: Close[];
   splits: Split[];
+  /** One for each close, adjusted for dividends and splits. */
+  adjusted: number[];
 }
 
 /** Implement this to swap the price feed. */

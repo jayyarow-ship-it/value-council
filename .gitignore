@@ -3,5 +3,6 @@ node_modules/
 .env.*
 !.env.example
 memos/
+logs/
 supabase/.temp/
 supabase/.branches/

@@ -7,10 +7,13 @@ import { councilConfig } from "../../config/council.ts";
 import { sendWith } from "../analysts/analyze.ts";
 import { Budget } from "../analysts/budget.ts";
 import { FOOTER } from "../analysts/report.ts";
-import { chair, chairCost, chairMaterial } from "../council/chair.ts";
+import { chair, chairCost, chairMaterial, chairPick } from "../council/chair.ts";
 import { rank } from "../council/rank.ts";
 import { councilHtml, voteCell } from "../council/report.ts";
 import { connect, loadMemos, saveCouncil } from "../db/repo.ts";
+import { scorecardConfig } from "../../config/scorecard.ts";
+import { openIdeas, requireScorecard } from "../db/ideas.ts";
+import { analystIdeas, chairPlan, describePlan, type NewIdea } from "../ideas/plan.ts";
 import { daysBetween, today } from "../lib/dates.ts";
 import { requireEnv } from "../lib/env.ts";
 
@@ -30,6 +33,7 @@ main(async () => {
   const db = connect(requireEnv("SUPABASE_DB_URL"));
   try {
     const asOf = today();
+    await requireScorecard(db); // before the chair is paid for
     const { memos, latest, leftOut } = await loadMemos(db, config.maxMemoAgeDays, values.run);
     for (const reason of leftOut) console.log(`Left out ${reason}. Run npm run analyze on it again`);
     if (!memos.some((m) => m.buy_below !== null)) {
@@ -57,6 +61,17 @@ main(async () => {
     }
     const id = await saveCouncil(db, values.run ? runs[0]! : null, config, ranked, council);
 
+    const wanted: NewIdea[] = analystIdeas(ranked, asOf, scorecardConfig);
+    const picked = chairPick(council.answer, ranked);
+    if (picked) {
+      const { summary, key_assumption } = council.answer!.stocks.find((s) => s.ticker === picked.ticker)!;
+      wanted.push({
+        source: "chair", ticker: picked.ticker, short: false, opened: asOf, thesis: summary, wrong_if: key_assumption,
+        ...chairPlan(picked, scorecardConfig), memo_id: null, council_id: id,
+      });
+    }
+    const opened = await openIdeas(db, wanted, asOf);
+
     await mkdir("memos", { recursive: true });
     const saved = await readdir("memos");
     const folders = new Map(runs.flatMap((run) => {
@@ -70,6 +85,9 @@ main(async () => {
       console.log(`\n${council.answer.overview}\n`);
       council.answer.stocks.forEach((s, i) => console.log(`${i + 1}. ${s.ticker}: ${s.headline}`));
     }
+    if (council.answer) console.log(`\nThe chair's pick: ${picked?.ticker ?? "nothing at today's prices"}`);
+    if (opened.length) console.log("Logged on the scorecard:");
+    for (const { idea } of opened) console.log(`  ${idea.ticker}, ${idea.source}: ${describePlan(idea, ranked.find((r) => r.ticker === idea.ticker)!.price)}`);
     for (const [ticker, problems] of Object.entries(council.problems)) console.log(`⚠ ${ticker || "Overview"}: ${problems.join("; ")}`);
     console.log(`\nSpent about $${council.cost_usd.toFixed(2)}`);
     if (council.error) throw new Error(`The chair failed: ${council.error}`);

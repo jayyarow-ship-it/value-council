@@ -8,7 +8,7 @@ import type { MemoRecord } from "../src/analysts/analyze.ts";
 import type { Answer } from "../src/analysts/answer.ts";
 import { Budget, noUsage } from "../src/analysts/budget.ts";
 import { ANALYSTS, type AnalystName } from "../src/analysts/prompts.ts";
-import { chair, chairMaterial, checkBrief, mapReferences, unknownFigures, type ChairAnswer, type StockBrief } from "../src/council/chair.ts";
+import { chair, chairMaterial, chairPick, checkBrief, mapReferences, unknownFigures, type ChairAnswer, type StockBrief } from "../src/council/chair.ts";
 import { rank, type StoredMemo } from "../src/council/rank.ts";
 import { councilHtml } from "../src/council/report.ts";
 import * as repo from "../src/db/repo.ts";
@@ -23,7 +23,7 @@ const memo = (ticker: string, analyst: AnalystName, price: number, plan: Plan): 
   answer: plan && {
     verdict: plan[0], conviction: 3, thesis: "Fine [c1].", key_risks: ["Debt"], what_would_change_my_mind: "x", memo_md: "Sales were $486.9 million [c1].",
     earnings_quality: { latest_year_repeatable: "no", explanation: "e", normal_eps: 7.49, normal_eps_claim: "c1" },
-    max_pe: 10, max_pe_reason: "r", waiting_for: "nothing", open_question: "",
+    bad_case: { eps: 1, pe: 8, reason: "Orders fall" }, good_case: { eps: 3, pe: 15, reason: "Orders rise" }, wrong_if: "Two years of falling sales", max_pe: 10, max_pe_reason: "r", waiting_for: "nothing", open_question: "",
     claims: [{ id: "c1", statement: "s", source: "data", quote: "", reference: "" }, { id: "c2", statement: "s", source: "data", quote: "", reference: "" }],
   },
 });
@@ -39,7 +39,7 @@ const ranked = rank(memos);
 const brief = (ticker: string, over: Partial<StockBrief> = {}): StockBrief => ({
   ticker, headline: "A steady business", summary: "Sales were $486.9 million [graham c1].", disagreement: "d", key_assumption: "k", assumption_holds: "unclear", next_step: "n", ...over,
 });
-const answer = (over: Partial<ChairAnswer> = {}): ChairAnswer => ({ overview: "Little stands out.", stocks: ["GNTX", "BOOT", "LULU"].map((t) => brief(t)), ...over });
+const answer = (over: Partial<ChairAnswer> = {}): ChairAnswer => ({ overview: "Little stands out.", pick: null, stocks: ["GNTX", "BOOT", "LULU"].map((t) => brief(t)), ...over });
 const message = (body: unknown = answer(), over: Partial<Anthropic.Message> = {}) => ({
   stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(body) }], usage: { input_tokens: 10_000, output_tokens: 5000 }, ...over,
 }) as unknown as Anthropic.Message;
@@ -98,6 +98,13 @@ describe("checks on the brief", () => {
   });
 });
 
+it("accepts only a pick that was written up and meets a limit", () => {
+  const pick = (ticker: string | null, stocks = answer().stocks) => chairPick(answer({ pick: ticker, stocks }), ranked)?.ticker;
+  expect(pick("GNTX")).toBe("GNTX");
+  for (const none of [pick(null), pick("BOOT"), pick("KO"), pick("GNTX", [brief("BOOT")])]) expect(none).toBeUndefined();
+  expect(checkBrief(answer({ pick: "BOOT" }), ranked, 5)[""]![0]).toContain("the pick, BOOT");
+});
+
 describe("chair", () => {
   it("shows the chair the ranking, both earnings figures and which sources failed", () => {
     const text = chairMaterial(ranked, 2);
@@ -154,7 +161,7 @@ describe("database", () => {
   const names = (loaded: { memos: StoredMemo[] }) => [...new Set(loaded.memos.map((m) => m.ticker))];
 
   it("asks for the update before anything is spent", { timeout: 30_000 }, async () => {
-    await expect(repo.loadMemos(await open(1), 30)).rejects.toThrow("npm run db:push");
+    await expect(repo.loadMemos(await open(2), 30)).rejects.toThrow("npm run db:push");
   });
 
   it("combines the latest memos across runs", { timeout: 30_000 }, async () => {

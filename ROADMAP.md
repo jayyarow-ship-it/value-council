@@ -170,11 +170,12 @@ Three agents. Each gets the ticker, the precomputed metrics table, its screen re
 **Phase 3 — Council + digest**
 - [x] Chair agent and ranking (`npm run council`)
 - [ ] Digest email
-- [ ] Nightly cron/launchd job and run logs
+- [x] launchd jobs and run logs: daily check, weekly brief (`npm run schedule`)
 
 **Phase 4 — Dashboard + paper portfolio**
-- [ ] Next.js pages and paper-tracking job
-- [ ] Monthly scorecard
+- [x] Paper-tracking of every idea with an exit plan, including outside sources
+- [ ] Next.js pages
+- [x] Scorecard against SPY (`npm run scorecard`)
 
 **Later ideas**
 - Add more investors (Greenblatt's Magic Formula is easy to code; Munger, Klarman)

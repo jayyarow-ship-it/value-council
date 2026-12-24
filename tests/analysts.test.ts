@@ -33,6 +33,7 @@ const claim = (over: Partial<Claim>): Claim => ({ id: "c1", statement: "s", sour
 const answer = (over: Partial<Answer> = {}): Answer => ({
   verdict: "WATCH", conviction: 3, thesis: "Fine [c1].", earnings_quality: { latest_year_repeatable: "no", explanation: "A gain [c1]", normal_eps: null, normal_eps_claim: "" },
   max_pe: null, max_pe_reason: "Too uncertain", waiting_for: "nothing", open_question: "",
+  bad_case: { eps: 1, pe: 8, reason: "Orders fall" }, good_case: { eps: 3, pe: 15, reason: "Orders rise" }, wrong_if: "Two years of falling sales",
   key_risks: ["Debt"], what_would_change_my_mind: "A lower price",
   claims: [claim({ quote: "included a one-time gain of $1.2 million" })], memo_md: "**Dull** business [c1].", ...over,
 });
@@ -284,7 +285,7 @@ describe("database", () => {
       expect.objectContaining({ analyst: "graham", verdict: "WATCH", conviction: 3, memo_json: { ...answer(), normal_pe: null, buy_below: null }, error: null, created_at: expect.any(Date) }),
       expect.objectContaining({ analyst: "lynch", verdict: null, memo_json: null, error: "busy" }),
     ]);
-    for (const sql of ["update memos set verdict = 'BUY_ZONE'", "delete from memos", "truncate memos", "delete from analyst_runs", "truncate analyst_runs cascade"]) {
+    for (const sql of ["update memos set verdict = 'BUY_ZONE'", "delete from memos", "truncate memos cascade", "delete from analyst_runs", "truncate analyst_runs cascade"]) {
       await expect(db.query(sql), sql).rejects.toThrow("append-only");
     }
     await expect(repo.saveMemo(db, runId, memoRecord())).rejects.toThrow("unique");

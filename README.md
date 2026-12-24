@@ -83,6 +83,27 @@ npm run council
 - **Left out:** a stock that has split or filed a new annual report since its memos, until it's analyzed again. Quarterly results and news don't trigger this.
 - **Output:** a `council-` page in `memos/`, and the append-only tables `councils` and `shortlist`.
 
+## Scorecard and schedule
+
+Every idea is logged with an exit plan before its result is known, then compared with SPY. None of this uses a model or places a trade.
+
+| Command | What it does |
+|---|---|
+| `npm run idea -- --source bulltard --ticker NVDA --why "..."` | Logs an outside idea. Optional: `--stop`, `--target`, `--months`, `--date`, `--short` |
+| `npm run idea -- --void 1a2b3c4d --why "typo"` | Cancels a mistake. Ideas can't be edited |
+| `npm run scorecard` | Updates prices and shows every idea and source |
+| `npm run weekly -- --dry-run` | Free: shows what the weekly run would analyze |
+| `npm run weekly` | Refreshes candidates, analyzes up to three new stocks, runs the chair, opens the brief. At most $4 |
+| `npm run daily` | Free: alerts when a stock reaches an analyst's price or an idea reaches its exit |
+| `npm run schedule -- --on` | Runs both by itself on a Mac: daily Tuesday to Saturday, weekly on Saturday. `--off` stops it. Logs are in `logs/` |
+
+- **What gets logged:** `council` and `daily` log an idea for each analyst whose limit is met, unless that analyst has an open question. The chair logs its one pick, if it makes one.
+- **Entry and exit:** in at the first close after logging, out at the close on the day a line is crossed or time runs out. That close can be well past the line.
+- **Exit plans:** the loss line comes from the analyst's bad case, or 25% below the entry if there is none. Graham sells at +50% or after two years, Lynch at the good case or after five, Buffett has no target or time limit. Outside ideas last 12 months unless you say otherwise. See `config/scorecard.ts`.
+- **"Without loss lines"** is the same plan without the stop, to show whether stops help.
+- **Past calls**, logged more than three days late, are scored apart. They only mean something if every call from the period is included.
+- Results include dividends, but not taxes, trading costs or borrowing for shorts.
+
 ## How the numbers work
 
 - **Thresholds** are all in `config/screens.ts`.

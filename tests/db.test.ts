@@ -17,7 +17,7 @@ const company = (ticker: string, cik: number, industry: string | null = null) =>
 const count = async (table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0]!.n;
 const fakePrices = (f: ReturnType<typeof fixture>) => {
   const from: string[] = [];
-  const provider: PriceProvider = { history: async (_t, start) => (from.push(start), { closes: f.closes, splits: f.splits }) };
+  const provider: PriceProvider = { history: async (_t, start) => (from.push(start), { closes: f.closes, splits: f.splits, adjusted: f.closes.map((c) => c.close) }) };
   return { provider, from };
 };
 
