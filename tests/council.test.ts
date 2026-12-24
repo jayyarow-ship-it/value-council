@@ -9,12 +9,13 @@ import type { Answer } from "../src/analysts/answer.ts";
 import { Budget, noUsage } from "../src/analysts/budget.ts";
 import { ANALYSTS, type AnalystName } from "../src/analysts/prompts.ts";
 import { chair, chairMaterial, checkBrief, mapReferences, unknownFigures, type ChairAnswer, type StockBrief } from "../src/council/chair.ts";
-import { rank } from "../src/council/rank.ts";
+import { rank, type StoredMemo } from "../src/council/rank.ts";
 import { councilHtml } from "../src/council/report.ts";
 import * as repo from "../src/db/repo.ts";
 
 type Plan = [verdict: Answer["verdict"], buyBelow: number | null] | null;
-const memo = (ticker: string, analyst: AnalystName, price: number, plan: Plan): MemoRecord => ({
+const memo = (ticker: string, analyst: AnalystName, price: number, plan: Plan): MemoRecord & StoredMemo => ({
+  memo_id: "00000000-0000-0000-0000-000000000000", run_id: ticker === "GNTX" ? "run1" : "run2",
   ticker, analyst, model: "m", price, price_date: "2026-12-23", accession: "a", usage: noUsage(), cost_usd: 0.1,
   fact_sheet: `${ticker} & Co (${ticker})\n[eps.2026-02-01] Diluted EPS: $13.26`, error: plan ? null : "busy",
   normal_pe: plan ? 12 : null, buy_below: plan?.[1] ?? null,
@@ -56,6 +57,14 @@ describe("rank", () => {
     const [r] = rank([memo("X", "graham", 10, ["PASS", 50]), memo("X", "lynch", 10, null)]);
     expect(r).toMatchObject({ under: 0, averageDrop: 1 });
     expect(r!.votes.map((v) => v.buyBelow)).toEqual([null, null, null]);
+  });
+  it("uses a newer price, so a stock that has fallen moves up", () => {
+    const [first] = rank(memos, new Map([["BOOT", { price: 78, date: "2027-01-05" }], ["GNTX", { price: 1, date: "2026-12-01" }]]));
+    expect(first).toMatchObject({ ticker: "BOOT", price: 78, priceDate: "2027-01-05", under: 3, averageDrop: 0 });
+    expect(rank(memos, new Map([["GNTX", { price: 1, date: "2026-12-01" }]])).find((r) => r.ticker === "GNTX")!.price).toBe(19.69); // older than the memo
+    const text = chairMaterial([first!], 1);
+    expect(text).toContain("Price $78.00 on 2027-01-05");
+    expect(text).toContain("Written with a price of $132.25 on 2026-12-23. The price has moved since");
   });
   it("puts more buyers ahead of a smaller gap", () => {
     const order = rank([...stock("A", 100, [["WATCH", 99], ["WATCH", 99], ["WATCH", 99]]), ...stock("B", 100, [["BUY_ZONE", 101], ["PASS", null], ["PASS", null]])]);
@@ -126,38 +135,78 @@ describe("chair", () => {
 
 it("page: links claims to the memos, shows problems and escapes everything", async () => {
   const nasty = answer({ overview: "<script>x</script>", stocks: [brief("GNTX", { summary: "Up 41% <b>now</b> [graham c1]" }), brief("BOOT"), brief("LULU")] });
-  const html = councilHtml(ranked, await run(async () => message(nasty)), new Set(["GNTX"]), "2026-12-24");
+  const html = councilHtml(ranked, await run(async () => message(nasty)), new Map([["run1", "2026-12-24-run1"]]), "2026-12-24");
   expect(html).not.toMatch(/<script|<b>now/);
-  expect(html).toContain('<a href="GNTX.html#graham-c1">Graham c1</a>');
-  expect(html).not.toContain('href="BOOT.html');
+  expect(html).toContain('<a href="2026-12-24-run1/GNTX.html#graham-c1">Graham c1</a>');
+  expect(html).not.toContain("BOOT.html");
   for (const part of ["41 is not in the memos", "Buy zone, $20.88", "GNTX &amp; Co", "Idea generation, not investment advice."]) expect(html).toContain(part);
-  expect(councilHtml(ranked, { ...(await run(async () => message({}))) }, new Set(), "2026-12-24")).toContain("No brief:");
+  expect(councilHtml(ranked, { ...(await run(async () => message({}))) }, new Map(), "2026-12-24")).toContain("No brief:");
 });
 
-it("database: finds the run, then saves a brief that can't be changed", { timeout: 30_000 }, async () => {
-  const db = new PGlite();
+describe("database", () => {
   const dir = new URL("../supabase/migrations/", import.meta.url);
   const files = readdirSync(dir).sort();
-  const migrate = (file: string) => db.exec(readFileSync(new URL(file, dir), "utf8"));
-  for (const file of files.slice(0, -1)) await migrate(file);
-  await expect(repo.loadMemos(db)).rejects.toThrow("npm run db:push");
-  await migrate(files.at(-1)!);
-  await expect(repo.loadMemos(db)).rejects.toThrow("No memos yet");
+  const open = async (skip = 0) => {
+    const db = new PGlite();
+    for (const file of files.slice(0, files.length - skip)) await db.exec(readFileSync(new URL(file, dir), "utf8"));
+    return db;
+  };
+  const names = (loaded: { memos: StoredMemo[] }) => [...new Set(loaded.memos.map((m) => m.ticker))];
 
-  const runId = await repo.startAnalystRun(db, {});
-  for (const m of memos) await repo.saveMemo(db, runId, m);
-  await repo.startAnalystRun(db, {}); // a later run that saved nothing
-  const loaded = await repo.loadMemos(db);
-  expect(loaded.runId).toBe(runId);
-  expect((await repo.loadMemos(db, runId.slice(0, 8))).runId).toBe(runId);
-  await expect(repo.loadMemos(db, "zzzz")).rejects.toThrow("No memos found");
-  expect(chairMaterial(rank(loaded.memos), 5)).toBe(chairMaterial(ranked, 5));
+  it("asks for the update before anything is spent", { timeout: 30_000 }, async () => {
+    await expect(repo.loadMemos(await open(1), 30)).rejects.toThrow("npm run db:push");
+  });
 
-  await repo.saveCouncil(db, runId, config, ranked, await run(async () => message()));
-  await repo.saveCouncil(db, runId, config, ranked, await run(async () => message({})));
-  const { rows } = await db.query<any>("select c.overview, s.ticker, s.rank, s.brief->>'headline' as headline from councils c join shortlist s using (council_id) order by c.created_at, s.rank");
-  expect(rows).toHaveLength(6);
-  expect(rows[0]).toEqual({ overview: "Little stands out.", ticker: "GNTX", rank: 1, headline: "A steady business" });
-  expect(rows[3]).toMatchObject({ overview: null, headline: null });
-  for (const sql of ["update shortlist set rank = 1", "delete from councils", "truncate councils cascade"]) await expect(db.query(sql), sql).rejects.toThrow("append-only");
+  it("combines the latest memos across runs", { timeout: 30_000 }, async () => {
+    const db = await open();
+    expect((await repo.loadMemos(db, 30)).memos).toEqual([]);
+    const save = async (list: MemoRecord[]) => {
+      const run = await repo.startAnalystRun(db, {});
+      for (const m of list) await repo.saveMemo(db, run, m);
+      return run;
+    };
+    const old = await save(memos);
+    const newer = await save([...stock("GNTX", 19, [["PASS", null], null]), ...stock("KO", 70, [["WATCH", 60]])]);
+    const { memos: all } = await repo.loadMemos(db, 30);
+    expect(names({ memos: all })).toEqual(["BOOT", "GNTX", "KO", "LULU"]);
+    const gentex = Object.fromEntries(all.filter((m) => m.ticker === "GNTX").map((m) => [m.analyst, m]));
+    expect(gentex.graham).toMatchObject({ run_id: newer, buy_below: null, price: 19 });
+    expect(gentex.lynch).toMatchObject({ run_id: old, buy_below: 17.4 }); // the newer one failed
+    expect(names(await repo.loadMemos(db, 30, old.slice(0, 8)))).toEqual(["BOOT", "GNTX", "LULU"]);
+    expect((await repo.loadMemos(db, 30, "zzzz")).memos).toEqual([]);
+
+    // Too old, or from before buy-below prices.
+    await db.exec("alter table memos disable trigger append_only; update memos set created_at = now() - interval '31 days' where ticker = 'BOOT'; update memos set memo_json = memo_json - 'buy_below' where ticker = 'LULU'");
+    expect(names(await repo.loadMemos(db, 30))).toEqual(["GNTX", "KO"]);
+  });
+
+  it("uses the latest price and leaves out overtaken memos", { timeout: 30_000 }, async () => {
+    const db = await open();
+    await repo.saveUniverse(db, ["BOOT", "GNTX", "LULU"].map((ticker, i) => ({ ticker, cik: i + 1, name: ticker, sector: null, industry: null, index_name: null })));
+    const run = await repo.startAnalystRun(db, {});
+    for (const m of memos) await repo.saveMemo(db, run, m);
+    await repo.savePrices(db, "GNTX", [{ date: "2026-12-23", close: 19.69 }, { date: "2027-01-05", close: 17 }], [{ date: "2020-01-01", factor: 2 }]);
+    await repo.savePrices(db, "BOOT", [{ date: "2027-01-05", close: 66 }], [{ date: "2027-01-04", factor: 2 }]);
+    await db.exec("insert into fundamentals_annual (cik, period_end, fiscal_year, filed) values (3, '2027-01-01', 2026, '2027-01-02')");
+    const { memos: kept, latest, leftOut } = await repo.loadMemos(db, 30);
+    expect(names({ memos: kept })).toEqual(["GNTX"]);
+    expect(latest.get("GNTX")).toEqual({ price: 17, date: "2027-01-05" });
+    expect(leftOut).toEqual([expect.stringMatching(/^BOOT: .*split/), expect.stringMatching(/^LULU: .*annual report/)]);
+    expect(rank(kept, latest)[0]).toMatchObject({ under: 3 });
+  });
+
+  it("saves a brief that can't be changed", { timeout: 30_000 }, async () => {
+    const db = await open();
+    const runId = await repo.startAnalystRun(db, {});
+    for (const m of memos) await repo.saveMemo(db, runId, m);
+    const stored = rank((await repo.loadMemos(db, 30)).memos);
+    expect(chairMaterial(stored, 5)).toBe(chairMaterial(ranked, 5));
+    await repo.saveCouncil(db, null, config, stored, await run(async () => message()));
+    await repo.saveCouncil(db, runId, config, stored, await run(async () => message({})));
+    const { rows } = await db.query<any>("select c.run_id, c.overview, s.ticker, s.rank, s.brief->>'headline' as headline, cardinality(memo_ids) as memos from councils c join shortlist s using (council_id) order by c.created_at, s.rank");
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toEqual({ run_id: null, overview: "Little stands out.", ticker: "GNTX", rank: 1, headline: "A steady business", memos: 3 });
+    expect(rows[3]).toMatchObject({ run_id: runId, overview: null, headline: null });
+    for (const sql of ["update shortlist set rank = 1", "delete from councils", "truncate councils cascade"]) await expect(db.query(sql), sql).rejects.toThrow("append-only");
+  });
 });

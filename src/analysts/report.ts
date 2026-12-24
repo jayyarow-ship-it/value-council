@@ -53,7 +53,7 @@ function memoHtml(m: MemoRecord): string {
   const price = m.buy_below === null
     ? `<b>No buy-below price.</b> ${text(a.max_pe_reason)}`
     : `<b>B${priceGap(m.buy_below, m.price).slice(1)}.</b> That is ${a.max_pe} times normal earnings. ${text(a.max_pe_reason)}`;
-  return `<section>
+  return `<section id="${m.analyst}">
 <h2>${name}: ${VERDICTS[a.verdict]} <small>conviction ${a.conviction} of 5</small></h2>
 <p>${text(a.thesis)}</p>
 <p>${price}</p>
@@ -88,6 +88,7 @@ blockquote { margin: .3rem 0; padding-left: .8rem; border-left: 3px solid #8886 
 .scroll { overflow-x: auto } table { border-collapse: collapse; width: 100%; font: 14px/1.5 system-ui, sans-serif }
 th, td { text-align: left; padding: .35rem .6rem .35rem 0; border-bottom: 1px solid #8884; white-space: nowrap }
 .sources { font: 14px/1.5 system-ui, sans-serif; padding-left: 0; list-style: none; overflow-wrap: anywhere } .sources li { margin-bottom: .9rem }
+td.ok a { color: inherit }
 .ok { color: light-dark(#1a6b35, #7fd39b) } .unsure { color: light-dark(#7a5200, #e6bf6a) } .bad { color: light-dark(#a32020, #ff9d94) }
 </style></head><body>
 ${body}

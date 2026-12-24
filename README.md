@@ -63,7 +63,7 @@ This step calls the Anthropic API, which is billed by use and separately from a 
 
 ## Council
 
-The chair reads the memos from the latest `npm run analyze` and writes a one-page brief on the top five stocks.
+The chair takes the latest memos on every stock analyzed in the past 30 days, ranks the stocks at their latest loaded price, and writes a one-page brief on the top five. Analyze a few new stocks at a time and the shortlist grows.
 
 ```bash
 npm run council -- --dry-run   # free: shows the ranking
@@ -72,15 +72,16 @@ npm run council
 
 | Option | Does |
 |---|---|
-| `--run 46ab14c5` | Uses an earlier run; the code is at the end of its folder name in `memos/` |
+| `--run 46ab14c5` | Uses one analyst run only; the code is at the end of its folder name in `memos/` |
 | `--top 3` | Changes how many stocks are written up |
 | `--max-spend 1` | Changes the spending limit in dollars (default 1.5) |
 | `--model sonnet` | Uses the cheaper model (default `opus`) |
 
 - **Ranking** is done by code: first by how many analysts' buy-below prices are met, then by how far the price is from the others, on average. A Pass or a missing memo counts as the furthest away. The chair can criticise the order but not change it.
 - **Checks:** code confirms that every figure in the brief appears in the memos and every claim it cites exists. It can't tell whether the chair's judgment is right.
-- **Prices** are the ones the analysts saw, so an old run gives an old ranking.
-- **Output:** `council.html` in the run's `memos/` folder, and the append-only tables `councils` and `shortlist`.
+- **Prices** are the latest from `npm run load:prices`, so a stock can move up the list after its price falls. The buy-below prices stay as the analysts set them.
+- **Left out:** a stock that has split or filed a new annual report since its memos, until it's analyzed again. Quarterly results and news don't trigger this.
+- **Output:** a `council-` page in `memos/`, and the append-only tables `councils` and `shortlist`.
 
 ## How the numbers work
 

@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
@@ -12,7 +11,7 @@ import { chair, chairCost, chairMaterial } from "../council/chair.ts";
 import { rank } from "../council/rank.ts";
 import { councilHtml, voteCell } from "../council/report.ts";
 import { connect, loadMemos, saveCouncil } from "../db/repo.ts";
-import { today } from "../lib/dates.ts";
+import { daysBetween, today } from "../lib/dates.ts";
 import { requireEnv } from "../lib/env.ts";
 
 main(async () => {
@@ -30,16 +29,23 @@ main(async () => {
 
   const db = connect(requireEnv("SUPABASE_DB_URL"));
   try {
-    const { runId, memos } = await loadMemos(db, values.run);
-    const id = runId.slice(0, 8);
+    const asOf = today();
+    const { memos, latest, leftOut } = await loadMemos(db, config.maxMemoAgeDays, values.run);
+    for (const reason of leftOut) console.log(`Left out ${reason}. Run npm run analyze on it again`);
     if (!memos.some((m) => m.buy_below !== null)) {
-      throw new Error(`Run ${id} has no buy-below prices to rank by. Run npm run analyze again, or pick another run with --run`);
+      throw new Error(`No memos with buy-below prices ${values.run ? `in run ${values.run}` : `in the last ${config.maxMemoAgeDays} days`}. Run npm run analyze first`);
     }
-    const ranked = rank(memos);
-    console.log(`\nRanking ${ranked.length} stocks from run ${id}`);
+    const ranked = rank(memos, latest);
+    const runs = [...new Set(memos.map((m) => m.run_id))];
+    console.log(`\nRanking ${ranked.length} stocks from ${runs.length} ${runs.length === 1 ? "run" : "runs"}`);
     console.table(ranked.map((r) => ({
       Ticker: r.ticker, Today: r.price.toFixed(2), ...Object.fromEntries(r.votes.map((v) => [v.analyst, voteCell(v)])), "Limits met": `${r.under} of ${r.votes.length}`,
     })));
+    const stale = ranked.filter((r) => daysBetween(r.priceDate, asOf) > config.maxPriceAgeDays);
+    if (stale.length) {
+      const oldest = stale.map((r) => r.priceDate).sort()[0];
+      console.log(`Some prices are from as far back as ${oldest}. To update them: npm run load:prices -- --ticker ${stale.map((r) => r.ticker).join(",")}`);
+    }
     console.log(`Chair: ${model.id}, expected cost about $${chairCost(chairMaterial(ranked, config.top), model).toFixed(2)}, limit $${limit.toFixed(2)}`);
     if (values["dry-run"]) return console.log("Dry run: nothing was sent or spent");
 
@@ -49,14 +55,16 @@ main(async () => {
     } catch (error) {
       throw explain(error as Error);
     }
-    await saveCouncil(db, runId, config, ranked, council);
+    const id = await saveCouncil(db, values.run ? runs[0]! : null, config, ranked, council);
 
-    const asOf = today();
-    const saved = existsSync("memos") ? (await readdir("memos")).find((name) => name.endsWith(`-${id}`)) : undefined;
-    const folder = `memos/${saved ?? `${asOf}-${id}`}`;
-    await mkdir(folder, { recursive: true });
-    const linked = new Set(ranked.map((r) => r.ticker).filter((t) => existsSync(`${folder}/${t}.html`)));
-    await writeFile(`${folder}/council.html`, councilHtml(ranked, council, linked, asOf));
+    await mkdir("memos", { recursive: true });
+    const saved = await readdir("memos");
+    const folders = new Map(runs.flatMap((run) => {
+      const folder = saved.find((name) => name.endsWith(`-${run.slice(0, 8)}`));
+      return folder ? [[run, folder] as const] : [];
+    }));
+    const file = `memos/council-${asOf}-${id.slice(0, 8)}.html`;
+    await writeFile(file, councilHtml(ranked, council, folders, asOf));
 
     if (council.answer) {
       console.log(`\n${council.answer.overview}\n`);
@@ -65,7 +73,7 @@ main(async () => {
     for (const [ticker, problems] of Object.entries(council.problems)) console.log(`⚠ ${ticker || "Overview"}: ${problems.join("; ")}`);
     console.log(`\nSpent about $${council.cost_usd.toFixed(2)}`);
     if (council.error) throw new Error(`The chair failed: ${council.error}`);
-    console.log(`Read the brief: open ${folder}/council.html`);
+    console.log(`Read the brief: open ${file}`);
     console.log(FOOTER);
   } finally {
     await db.end();

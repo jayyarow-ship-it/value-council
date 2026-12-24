@@ -1,7 +1,7 @@
 import pg from "pg";
 import type { MemoRecord } from "../analysts/analyze.ts";
 import type { CouncilRecord } from "../council/chair.ts";
-import type { Ranked, StoredMemo } from "../council/rank.ts";
+import type { Quote, Ranked, StoredMemo } from "../council/rank.ts";
 import type { Filing } from "../filings/load.ts";
 import type { ScreenResult } from "../screens/result.ts";
 import { METRICS, type Close, type Company, type FundamentalYear, type Split } from "../types.ts";
@@ -153,30 +153,56 @@ export async function saveMemo(db: Db, runId: string, memo: MemoRecord) {
   );
 }
 
-/** The memos of one analyst run: the latest, or the one whose id starts with `prefix`. */
-export async function loadMemos(db: Db, prefix = ""): Promise<{ runId: string; memos: StoredMemo[] }> {
+/**
+ * The latest memo from each analyst on each stock, or every memo of the run
+ * whose id starts with `prefix`, with the latest price loaded for each stock.
+ * A stock whose memos have been overtaken is left out, with the reason.
+ */
+export async function loadMemos(db: Db, maxAgeDays: number, prefix?: string) {
   // Checked before the chair is paid for, so its brief has somewhere to go.
-  const { rows: [table] } = await db.query<{ found: string | null }>("select to_regclass('shortlist')::text as found");
-  if (!table!.found) throw new Error("The database needs an update first. Run: set -a; source .env; set +a; npm run db:push");
-  const { rows: runs } = await db.query<{ run_id: string }>(
-    `select run_id from analyst_runs r where run_id::text like $1 || '%' and exists (select from memos m where m.run_id = r.run_id)
-     order by started_at desc limit 1`, [prefix]);
-  if (!runs[0]) throw new Error(prefix ? `No memos found for run ${prefix}` : "No memos yet. Run npm run analyze first");
-  const runId = runs[0].run_id;
-  const { rows } = await db.query<any>(
-    `select ticker, analyst, memo_json as answer, checks, fact_sheet, price, price_date::text as price_date, error
-     from memos where run_id = $1 order by ticker, analyst`, [runId]);
-  return {
-    runId,
-    // Memos from before buy-below prices don't have these fields.
-    memos: rows.map((m) => ({ ...m, normal_pe: m.answer?.normal_pe ?? null, buy_below: m.answer?.buy_below ?? null })),
-  };
+  const { rows: ready } = await db.query("select from information_schema.columns where table_name = 'shortlist' and column_name = 'memo_ids'");
+  if (!ready.length) throw new Error("The database needs an update first. Run: set -a; source .env; set +a; npm run db:push");
+  const columns = `memo_id, run_id, ticker, analyst, memo_json as answer, checks, fact_sheet, price, price_date::text as price_date, error,
+    (memo_json->>'normal_pe')::float8 as normal_pe, (memo_json->>'buy_below')::float8 as buy_below`;
+  const { rows } = prefix
+    ? await db.query<StoredMemo>(
+        `select ${columns} from memos where run_id = (
+           select run_id from analyst_runs where run_id::text like $1 || '%' order by started_at desc limit 1
+         ) order by ticker, analyst`, [prefix])
+    // Memos from before buy-below prices don't have that field and can't be ranked.
+    : await db.query<StoredMemo>(
+        `select distinct on (ticker, analyst) ${columns} from memos
+         where error is null and memo_json ? 'buy_below' and created_at > now() - make_interval(days => $1::int)
+         order by ticker, analyst, created_at desc`, [maxAgeDays]);
+
+  const latest = new Map<string, Quote>();
+  const leftOut: string[] = [];
+  const memos: StoredMemo[] = [];
+  for (const ticker of new Set(rows.map((m) => m.ticker))) {
+    const own = rows.filter((m) => m.ticker === ticker);
+    const oldest = own.map((m) => m.price_date).sort()[0]!;
+    const { rows: [now] } = await db.query<{ price: number | null; date: string | null; split: boolean; report: boolean }>(
+      `select p.close as price, p.date::text as date,
+              exists (select from splits s where s.ticker = $1 and s.date > $2::date and s.date <= p.date) as split,
+              exists (select from fundamentals_annual f join companies c using (cik) where c.ticker = $1 and f.filed > $2::date) as report
+       from (select 1) one left join lateral (
+         select close, date from prices_daily where ticker = $1 order by date desc limit 1
+       ) p on true`, [ticker, oldest]);
+    if (now!.split) leftOut.push(`${ticker}: its stock has split since its memos were written`);
+    else if (now!.report) leftOut.push(`${ticker}: it has filed a new annual report since its memos were written`);
+    else {
+      memos.push(...own);
+      if (now!.price !== null) latest.set(ticker, { price: now!.price, date: now!.date! });
+    }
+  }
+  return { memos, latest, leftOut };
 }
 
-export async function saveCouncil(db: Db, runId: string, config: object, ranked: Ranked[], c: CouncilRecord): Promise<string> {
+export async function saveCouncil(db: Db, runId: string | null, config: object, ranked: Ranked[], c: CouncilRecord): Promise<string> {
   const shortlist = ranked.map((r, i) => ({
     ticker: r.ticker, rank: i + 1, price: r.price, price_date: r.priceDate, analysts_under: r.under, average_drop: r.averageDrop,
     brief: c.answer?.stocks.find((s) => s.ticker === r.ticker) ?? null, problems: c.problems[r.ticker] ?? [],
+    memo_ids: r.votes.flatMap((v) => v.memo?.memo_id ?? []),
   }));
   // One statement, so a brief is never saved without its ranking.
   const { rows } = await db.query<{ council_id: string }>(
@@ -184,8 +210,8 @@ export async function saveCouncil(db: Db, runId: string, config: object, ranked:
        insert into councils (run_id, config, model, overview, usage, cost_usd, error)
        values ($1, $2::jsonb, $3, $4, $5::jsonb, $6, $7) returning council_id
      ), listed as (
-       insert into shortlist (council_id, ticker, rank, price, price_date, analysts_under, average_drop, brief, problems)
-       select c.council_id, s.ticker, s.rank, s.price, s.price_date, s.analysts_under, s.average_drop, s.brief, s.problems
+       insert into shortlist (council_id, ticker, rank, price, price_date, analysts_under, average_drop, brief, problems, memo_ids)
+       select c.council_id, s.ticker, s.rank, s.price, s.price_date, s.analysts_under, s.average_drop, s.brief, s.problems, s.memo_ids
        from council c, jsonb_populate_recordset(null::shortlist, $8::jsonb) s
      )
      select council_id from council`,

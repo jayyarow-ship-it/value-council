@@ -10,7 +10,7 @@ import type { Ranked, Vote } from "./rank.ts";
 
 export const CHAIR_SYSTEM = `You chair a council of three stock analysts who follow the principles of Benjamin Graham, Peter Lynch and Warren Buffett. They worked separately. You read their memos and write a one-page brief for a private investor who is not a finance professional and has a few minutes. Nobody trades on it automatically.
 
-Code has already ranked the stocks by how many analysts' price limits it is within, and by how far it is from the others. An analyst whose limit is met may still say WATCH because a question is open. You can't change the order. If you think the ranking flatters a stock or is unfair to it, say so and why.
+Code has already ranked the stocks by how many analysts' price limits it is within, and by how far it is from the others. An analyst whose limit is met may still say WATCH because a question is open. It used the latest price, which can be newer than a memo's, so a verdict may have been overtaken by the price. You can't change the order. If you think the ranking flatters a stock or is unfair to it, say so and why.
 
 For each stock
 - Say what the business is and why it's on the list, then what the analysts really disagree about. A disagreement about facts, such as which earnings are normal, matters more than one about style.
@@ -49,9 +49,11 @@ function memoText({ analyst, memo, buyBelow }: Vote, price: number): string {
   const a = memo.answer;
   const { normal_eps: eps, normal_eps_claim: epsClaim } = a.earnings_quality;
   const failed = new Set(memo.checks.filter((c) => c.status === "bad").map((c) => c.claim));
-  const conflict = priceConflict(a, memo.buy_below, price);
+  const conflict = priceConflict(a, memo.buy_below, memo.price);
+  const moved = memo.price !== price ? " The price has moved since, so go by today's price and not the verdict or the ratios in this memo." : "";
   return [
     `<memo analyst="${analyst}">`,
+    `Written with a price of ${dollars(memo.price)} on ${memo.price_date}.${moved}`,
     `Verdict: ${a.verdict}. Waiting for: ${a.waiting_for}${a.open_question ? ` (${a.open_question})` : ""}.`,
     buyBelow === null ? "Buy-below price: none." : `Buy-below price: ${dollars(buyBelow)}, which is ${a.max_pe} times normal earnings.`,
     `Reason for that P/E: ${a.max_pe_reason}`,
@@ -72,7 +74,7 @@ const rankLine = (r: Ranked, i: number) =>
   `${i + 1}. ${r.ticker}, today ${dollars(r.price)}, ${r.under} of ${r.votes.length} analysts' limits met. Buy-below prices: ${r.votes.map((v) => `${v.analyst} ${v.buyBelow === null ? "none" : dollars(v.buyBelow)}`).join(", ")}`;
 
 export function stockText(r: Ranked): string {
-  const sheet = r.votes.find((v) => v.memo)!.memo!.fact_sheet;
+  const sheet = r.votes.flatMap((v) => v.memo ?? []).reduce((a, b) => (b.price_date > a.price_date ? b : a)).fact_sheet;
   const eps = latestEps(sheet);
   return [
     `<stock ticker="${r.ticker}" name="${r.name}">`,
