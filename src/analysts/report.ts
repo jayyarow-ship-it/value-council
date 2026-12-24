@@ -3,7 +3,7 @@ import type { ScreenedCompany } from "../screens/load.ts";
 import type { Filing } from "../filings/load.ts";
 import { SECTIONS, type SectionId } from "../filings/sections.ts";
 import type { MemoRecord } from "./analyze.ts";
-import type { Answer, Check } from "./answer.ts";
+import { priceConflict, type Answer, type Check } from "./answer.ts";
 
 const escape = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -25,6 +25,11 @@ const NAMES = { graham: "Graham", lynch: "Lynch", buffett: "Buffett" };
 const VERDICTS: Record<Answer["verdict"], string> = { BUY_ZONE: "Buy zone", WATCH: "Watch", PASS: "Pass" };
 const MARKS = { ok: "✓", unsure: "?", bad: "✗" };
 const REPEATABLE = { yes: "Yes", no: "No", unclear: "Unclear" };
+/** "buy below $95.00, today's price is 26% above that" */
+export function priceGap(below: number, price: number): string {
+  const gap = Math.round((price / below - 1) * 100);
+  return `buy below $${below.toFixed(2)}, today's price is ${gap === 0 ? "about there" : `${Math.abs(gap)}% ${gap > 0 ? "above" : "below"} that`}`;
+}
 export const FOOTER = "Idea generation, not investment advice.";
 
 function memoHtml(m: MemoRecord): string {
@@ -44,9 +49,16 @@ function memoHtml(m: MemoRecord): string {
       `${c.quote ? `<blockquote>${escape(c.quote)}</blockquote>` : "<br>"}${notes}${link}</li>`;
   };
   const other = m.checks.filter((k) => k.status !== "ok" && !a.claims.some((c) => c.id === k.claim));
+  const conflict = priceConflict(a, m.buy_below, m.price);
+  const price = m.buy_below === null
+    ? `<b>No buy-below price.</b> ${text(a.max_pe_reason)}`
+    : `<b>B${priceGap(m.buy_below, m.price).slice(1)}.</b> That is ${a.max_pe} times normal earnings. ${text(a.max_pe_reason)}`;
   return `<section>
 <h2>${name}: ${VERDICTS[a.verdict]} <small>conviction ${a.conviction} of 5</small></h2>
 <p>${text(a.thesis)}</p>
+<p>${price}</p>
+${conflict ? `<p class="bad">${escape(conflict)}.</p>` : ""}
+${a.waiting_for === "question" && a.open_question ? `<p><b>Waiting for an answer:</b> ${text(a.open_question)}</p>` : ""}
 <p><b>Is the latest year's profit repeatable? ${REPEATABLE[a.earnings_quality.latest_year_repeatable]}.</b> ${text(a.earnings_quality.explanation)}</p>
 ${m.normal_pe === null ? "" : `<p><b>P/E on normal earnings: ${m.normal_pe.toFixed(1)}.</b> This uses $${a.earnings_quality.normal_eps!.toFixed(2)} a share, the figure this analyst considers ordinary ${text(`[${a.earnings_quality.normal_eps_claim}]`)}.</p>`}
 ${cite(markdown.parse(a.memo_md) as string)}

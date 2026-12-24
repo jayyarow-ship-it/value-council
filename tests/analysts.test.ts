@@ -5,11 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import { analystConfig as config } from "../config/analysts.ts";
 import { screenConfig } from "../config/screens.ts";
 import { analyze, OutOfBudget, type Assignment, type MemoRecord } from "../src/analysts/analyze.ts";
-import { checkSources, normalPe, type Answer, type Claim } from "../src/analysts/answer.ts";
+import { buyBelow, checkSources, normalPe, priceConflict, type Answer, type Claim } from "../src/analysts/answer.ts";
 import { Budget, cost, noUsage, typicalCost, worstCase } from "../src/analysts/budget.ts";
 import { newsDate } from "../src/analysts/dates.ts";
 import { buildFactSheet } from "../src/analysts/facts.ts";
-import { reportHtml } from "../src/analysts/report.ts";
+import { priceGap, reportHtml } from "../src/analysts/report.ts";
 import * as repo from "../src/db/repo.ts";
 import { loadFiling, type Filing } from "../src/filings/load.ts";
 import type { ScreenedCompany } from "../src/screens/load.ts";
@@ -32,6 +32,7 @@ const model = config.models.sonnet;
 const claim = (over: Partial<Claim>): Claim => ({ id: "c1", statement: "s", source: "item_7", quote: "", reference: "", ...over });
 const answer = (over: Partial<Answer> = {}): Answer => ({
   verdict: "WATCH", conviction: 3, thesis: "Fine [c1].", earnings_quality: { latest_year_repeatable: "no", explanation: "A gain [c1]", normal_eps: null, normal_eps_claim: "" },
+  max_pe: null, max_pe_reason: "Too uncertain", waiting_for: "nothing", open_question: "",
   key_risks: ["Debt"], what_would_change_my_mind: "A lower price",
   claims: [claim({ quote: "included a one-time gain of $1.2 million" })], memo_md: "**Dull** business [c1].", ...over,
 });
@@ -50,6 +51,7 @@ describe("fact sheet", () => {
     expect(facts.facts.get("roe.2025-12-31")!.value).toBe("20.0%");
     expect(facts.facts.get("revenue_change.2025-12-31")!.value).toBe("15.0%");
     expect(facts.facts.get("owner_earnings.2025-12-31")!.value).toBe("$1,000M");
+    expect(facts.facts.get("pe.2025-12-31")!.value).toBe("8.0");
     expect(facts.facts.get("G6.pe_3yr")!.value).toBe("9.14"); // 80 over the average of 10, 8.70 and 7.56
     for (const { id, value } of facts.facts.values()) {
       expect(facts.text).toContain(`[${id}]`);
@@ -137,6 +139,40 @@ describe("normalPe", () => {
   });
 });
 
+describe("buy-below price", () => {
+  it("is the highest P/E times normal earnings", () => {
+    expect(buyBelow(answer({ max_pe: 15 }), 20, 100)).toBeCloseTo(75);
+    expect(buyBelow(answer({ max_pe: null }), 20, 100)).toBeNull();
+    expect(buyBelow(answer({ max_pe: 0 }), 20, 100)).toBeNull();
+    expect(buyBelow(answer({ max_pe: 15 }), null, 100)).toBeNull();
+  });
+  it.each<[Partial<Answer>, number | null, boolean]>([
+    [{ verdict: "BUY_ZONE" }, 90, true],
+    [{ verdict: "BUY_ZONE" }, 110, false],
+    [{ verdict: "WATCH", waiting_for: "price" }, 110, true],
+    [{ verdict: "WATCH", waiting_for: "price" }, 90, false],
+    [{ verdict: "WATCH", waiting_for: "question" }, 110, false],
+    [{ verdict: "PASS" }, 110, false],
+    [{ verdict: "BUY_ZONE" }, null, false],
+  ])("%o with a limit of %s and a price of 100 -> conflict %s", (over, below, conflict) =>
+    expect(priceConflict(answer(over), below, 100) !== null).toBe(conflict));
+  it("says how far away the price is", () => {
+    expect(priceGap(80, 100)).toBe("buy below $80.00, today's price is 25% above that");
+    expect(priceGap(125, 100)).toBe("buy below $125.00, today's price is 20% below that");
+    expect(priceGap(100, 100.2)).toContain("about there");
+  });
+  it("comes out of a full memo", async () => {
+    const memo = await run(async () => message({}, answer({
+      claims: [claim({ source: "data", reference: "eps.2025-12-31" })], max_pe: 12, waiting_for: "price",
+      earnings_quality: { latest_year_repeatable: "yes", explanation: "", normal_eps: 10, normal_eps_claim: "c1" },
+    })));
+    expect(memo).toMatchObject({ normal_pe: 8, buy_below: 120 });
+    const html = reportHtml(stock, filing, [], [memo], "2026-03-02");
+    expect(html).toContain("Buy below $120.00, today's price is 33% below that.");
+    expect(html).toContain("already within this analyst&#39;s limit");
+  });
+});
+
 describe("analyze", () => {
   it("returns a checked memo and counts what it cost", async () => {
     const send = vi.fn(async () => message());
@@ -217,7 +253,7 @@ it("cost: known usage, and a worst case above the typical one", () => {
 });
 
 const memoRecord = (over: Partial<Answer> = {}): MemoRecord => ({
-  ticker: "TEST", analyst: "graham", model: model.id, answer: answer(over), checks: [{ claim: "c1", status: "ok", note: "Found" }], normal_pe: null, fact_sheet: "f",
+  ticker: "TEST", analyst: "graham", model: model.id, answer: answer(over), checks: [{ claim: "c1", status: "ok", note: "Found" }], normal_pe: null, buy_below: null, fact_sheet: "f",
   price: 80, price_date: "2026-03-01", accession: filing.accession, usage: noUsage(), cost_usd: 0.1, error: null,
 });
 
@@ -245,7 +281,7 @@ describe("database", () => {
     await repo.saveMemo(db, runId, { ...memoRecord(), analyst: "lynch", answer: null, checks: [], error: "busy" });
     const { rows } = await db.query<any>("select analyst, verdict, conviction, memo_json, checks, error, created_at from memos order by analyst");
     expect(rows).toEqual([
-      expect.objectContaining({ analyst: "graham", verdict: "WATCH", conviction: 3, memo_json: answer(), error: null, created_at: expect.any(Date) }),
+      expect.objectContaining({ analyst: "graham", verdict: "WATCH", conviction: 3, memo_json: { ...answer(), normal_pe: null, buy_below: null }, error: null, created_at: expect.any(Date) }),
       expect.objectContaining({ analyst: "lynch", verdict: null, memo_json: null, error: "busy" }),
     ]);
     for (const sql of ["update memos set verdict = 'BUY_ZONE'", "delete from memos", "truncate memos", "delete from analyst_runs", "truncate analyst_runs cascade"]) {

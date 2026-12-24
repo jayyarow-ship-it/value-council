@@ -61,6 +61,9 @@ export function buildFactSheet({ company, snapshot: s, results }: ScreenedCompan
       const v = value(year, years[i + 1]);
       if (v !== null) lines.push("  " + add(`${id}.${year.period_end}`, label, format(v)));
     }
+    if (year.eps_diluted !== null && year.eps_diluted > 0) {
+      lines.push("  " + add(`pe.${year.period_end}`, "Today's price divided by this year's EPS", (s.price / year.eps_diluted).toFixed(1)));
+    }
     if (year.notes.length) lines.push(`  Data notes: ${year.notes.join("; ")}`);
   });
   const jump = profitJump(s, screenConfig);

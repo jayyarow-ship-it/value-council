@@ -19,9 +19,13 @@ export const answerSchema = z.object({
   earnings_quality: z.object({
     latest_year_repeatable: z.enum(["yes", "no", "unclear"]),
     explanation: z.string().describe("What in the filing shows whether the latest year's profit can be expected again, with claim ids"),
-    normal_eps: z.number().nullable().describe("Diluted earnings per share for an ordinary year, copied from one of your claims. Null if the material gives no fair figure"),
+    normal_eps: z.number().nullable().describe("Diluted earnings per share for an ordinary year, copied from one of your claims that cites the filing or fact sheet. Null if the material gives no fair figure"),
     normal_eps_claim: z.string().describe("The id of the claim that figure comes from, or empty"),
   }),
+  max_pe: z.number().nullable().describe("The highest P/E on normal_eps this investor would pay, or null"),
+  max_pe_reason: z.string().describe("Why that P/E and not a higher or lower one, in one or two sentences"),
+  waiting_for: z.enum(["price", "question", "nothing"]),
+  open_question: z.string().describe("If waiting for a question: the question, and where and when the answer should appear. Otherwise empty"),
   key_risks: z.array(z.string()),
   what_would_change_my_mind: z.string(),
   claims: z.array(claim).describe("Every factual claim the memo relies on"),
@@ -96,4 +100,17 @@ export function normalPe(answer: Answer, checks: Check[], a: { price: number; fa
   const text = source.source === "data" ? a.facts.get(source.reference)!.value : source.quote;
   const figures = [...text.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => Number(m[0].replaceAll(",", "")));
   return figures.includes(eps) ? a.price / eps : null;
+}
+
+/** The price at the highest P/E the analyst would pay. */
+export function buyBelow(answer: Answer, pe: number | null, price: number): number | null {
+  return pe === null || answer.max_pe === null || answer.max_pe <= 0 ? null : (price / pe) * answer.max_pe;
+}
+
+/** The analyst never sees the buy-below price, so its verdict can disagree with it. */
+export function priceConflict({ verdict, waiting_for }: Answer, below: number | null, price: number): string | null {
+  if (below === null) return null;
+  if (verdict === "BUY_ZONE" && price > below) return "The verdict is Buy zone, but today's price is above this analyst's own limit";
+  if (verdict === "WATCH" && waiting_for === "price" && price <= below) return "The verdict waits for a better price, but today's is already within this analyst's limit";
+  return null;
 }

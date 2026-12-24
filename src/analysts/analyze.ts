@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { AnalystConfig, ModelPrice } from "../../config/analysts.ts";
 import type { Filing } from "../filings/load.ts";
-import { answerSchema, checkSources, normalPe, type Answer, type Check, type NewsResult } from "./answer.ts";
+import { answerSchema, buyBelow, checkSources, normalPe, type Answer, type Check, type NewsResult } from "./answer.ts";
 import { addUsage, cost, noUsage, worstCase, type Budget, type Usage } from "./budget.ts";
 import type { FactSheet } from "./facts.ts";
 import { brief, material, SYSTEM, type AnalystName } from "./prompts.ts";
@@ -18,6 +18,7 @@ export interface MemoRecord {
   answer: Answer | null;
   checks: Check[];
   normal_pe: number | null;
+  buy_below: number | null;
   fact_sheet: string;
   price: number;
   price_date: string;
@@ -124,11 +125,14 @@ export async function analyze(
     throw new Error("the search never finished");
   };
 
-  const record = (answer: Answer | null, checks: Check[], error: string | null): MemoRecord => ({
-    ticker: a.ticker, analyst, model: model.id, answer, checks, normal_pe: answer && normalPe(answer, checks, { ...a, facts: a.facts.facts }), fact_sheet: a.facts.text,
-    price: a.price, price_date: a.priceDate, accession: a.filing.accession,
-    usage, cost_usd: cost(usage, model, config.search), error,
-  });
+  const record = (answer: Answer | null, checks: Check[], error: string | null): MemoRecord => {
+    const normal_pe = answer && normalPe(answer, checks, { ...a, facts: a.facts.facts });
+    return {
+      ticker: a.ticker, analyst, model: model.id, answer, checks, normal_pe, buy_below: answer && buyBelow(answer, normal_pe, a.price),
+      fact_sheet: a.facts.text, price: a.price, price_date: a.priceDate, accession: a.filing.accession,
+      usage, cost_usd: cost(usage, model, config.search), error,
+    };
+  };
 
   for (let tries = 0; ; tries++) {
     try {

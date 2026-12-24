@@ -8,7 +8,8 @@ import { analyze, sendWith, type Assignment, type MemoRecord } from "../analysts
 import { Budget, typicalCost } from "../analysts/budget.ts";
 import { buildFactSheet } from "../analysts/facts.ts";
 import { ANALYSTS, material, SYSTEM, type AnalystName } from "../analysts/prompts.ts";
-import { FOOTER, reportHtml, sourceSummary } from "../analysts/report.ts";
+import { priceConflict } from "../analysts/answer.ts";
+import { FOOTER, priceGap, reportHtml, sourceSummary } from "../analysts/report.ts";
 import { connect, listCompanies, loadScreenData, saveMemo, startAnalystRun } from "../db/repo.ts";
 import { EdgarClient } from "../edgar/client.ts";
 import { loadFiling, missingSections } from "../filings/load.ts";
@@ -96,6 +97,7 @@ main(async () => {
     const runId = await startAnalystRun(db, { model: model.id, effort, promptVersion, search, maxOutputTokens, limit });
     const folder = `memos/${asOf}-${runId.slice(0, 8)}`;
     let stopped: Error | null = null;
+    const all: MemoRecord[] = [];
     for (const { stock, assignment } of work) {
       const memos: MemoRecord[] = [];
       // One at a time, so the second and third analysts reuse the cached filing.
@@ -103,10 +105,15 @@ main(async () => {
         try {
           const memo = await analyze(send, analyst, assignment, model, config, budget);
           memos.push(memo);
+          all.push(memo);
           await saveMemo(db, runId, memo);
           console.log(`${memo.ticker.padEnd(6)}${analyst.padEnd(9)}${memo.answer
             ? `${memo.answer.verdict.padEnd(9)} conviction ${memo.answer.conviction}, repeatable earnings: ${memo.answer.earnings_quality.latest_year_repeatable}${memo.normal_pe === null ? "" : `, P/E on normal earnings ${memo.normal_pe.toFixed(1)}`}, ${sourceSummary(memo)}`
             : `failed: ${memo.error}`}, $${memo.cost_usd.toFixed(2)}`);
+          if (memo.buy_below !== null) console.log(`${" ".repeat(15)}${priceGap(memo.buy_below, memo.price)}`);
+          if (memo.answer?.waiting_for === "question") console.log(`${" ".repeat(15)}waiting for: ${memo.answer.open_question}`);
+          const conflict = memo.answer && priceConflict(memo.answer, memo.buy_below, memo.price);
+          if (conflict) console.log(`${" ".repeat(15)}⚠ ${conflict}`);
         } catch (error) {
           stopped = error as Error;
           break;
@@ -118,6 +125,13 @@ main(async () => {
         await writeFile(`${folder}/${assignment.ticker}.html`, reportHtml(stock, filing, missingSections(filing.sections), memos, asOf));
       }
       if (stopped) break;
+    }
+    if (all.some((m) => m.buy_below !== null)) {
+      console.log("\nThe most each analyst would pay (blank = no price)");
+      console.table(work.filter((w) => all.some((m) => m.ticker === w.assignment.ticker)).map(({ assignment: { ticker, price } }) => ({
+        Ticker: ticker, Today: price.toFixed(2),
+        ...Object.fromEntries(analysts.map((name) => [name, all.find((m) => m.ticker === ticker && m.analyst === name)?.buy_below?.toFixed(2) ?? ""])),
+      })));
     }
     console.log(`\nSpent about $${budget.spent.toFixed(2)}`);
     if (budget.spent > 0) console.log(`Read the memos: open ${folder}/*.html`);

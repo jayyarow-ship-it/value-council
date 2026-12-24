@@ -141,7 +141,7 @@ export async function saveMemo(db: Db, runId: string, memo: MemoRecord) {
   const row = {
     ...memo, run_id: runId,
     verdict: memo.answer?.verdict ?? null, conviction: memo.answer?.conviction ?? null,
-    memo_md: memo.answer?.memo_md ?? null, memo_json: memo.answer,
+    memo_md: memo.answer?.memo_md ?? null, memo_json: memo.answer && { ...memo.answer, normal_pe: memo.normal_pe, buy_below: memo.buy_below },
   };
   const columns = ["run_id", "ticker", "analyst", "model", "verdict", "conviction", "memo_md", "memo_json", "checks",
     "fact_sheet", "price", "price_date", "accession", "usage", "cost_usd", "error"];

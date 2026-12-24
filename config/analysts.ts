@@ -14,7 +14,7 @@ export const analystConfig = {
   retries: 1,
   search: { maxPerMemo: 3, costEach: 0.01, tokensEach: 15_000, maxNewsAgeDays: 90 },
   /** Bump when the instructions change, so logged verdicts can be compared fairly. */
-  promptVersion: 2,
+  promptVersion: 3,
 };
 export type AnalystConfig = typeof analystConfig;
 export type ModelName = keyof AnalystConfig["models"];
