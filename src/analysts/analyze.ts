@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import type { z } from "zod";
 import type { AnalystConfig, ModelPrice } from "../../config/analysts.ts";
 import type { Filing } from "../filings/load.ts";
 import { answerSchema, buyBelow, checkSources, normalPe, type Answer, type Check, type NewsResult } from "./answer.ts";
@@ -47,10 +48,14 @@ export const isFatal = (error: unknown) =>
   (error instanceof Anthropic.AnthropicError && !(error instanceof Anthropic.APIError)) || // no credentials
   (error instanceof Anthropic.APIError && error.status !== undefined && error.status >= 400 && error.status < 500 && ![408, 409, 429].includes(error.status));
 
-const format = (({ type, schema }) => ({ type, schema }))(zodOutputFormat(answerSchema));
+export function jsonFormat(schema: z.ZodType) {
+  const { type, schema: json } = zodOutputFormat(schema);
+  return { type, schema: json };
+}
+const format = jsonFormat(answerSchema);
 const MAX_RESUMES = 5;
 
-const readUsage = (u: Anthropic.Usage): Usage => ({
+export const readUsage = (u: Anthropic.Usage): Usage => ({
   input: u.input_tokens, output: u.output_tokens,
   cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0,
   searches: u.server_tool_use?.web_search_requests ?? 0,
@@ -62,7 +67,7 @@ const newsFrom = (content: Anthropic.ContentBlock[]): NewsResult[] =>
       ? b.content.map(({ url, title, page_age }) => ({ url, title, page_age }))
       : []);
 
-function parseAnswer(message: Anthropic.Message): Answer {
+export function parseJson<T>(message: Anthropic.Message, schema: z.ZodType<T>): T {
   if (message.stop_reason !== "end_turn") throw new Error(`the answer stopped early (${message.stop_reason})`);
   const text = message.content.findLast((b) => b.type === "text")?.text;
   if (!text) throw new Error("the answer was empty");
@@ -72,7 +77,7 @@ function parseAnswer(message: Anthropic.Message): Answer {
   } catch {
     throw new Error("the answer was not valid JSON");
   }
-  const parsed = answerSchema.safeParse(json);
+  const parsed = schema.safeParse(json);
   if (!parsed.success) throw new Error(`the answer didn't fit the form: ${parsed.error.issues[0]!.path.join(".")} ${parsed.error.issues[0]!.message}`);
   return parsed.data;
 }
@@ -119,7 +124,7 @@ export async function analyze(
     for (let i = 0; i <= MAX_RESUMES; i++) {
       const message = await request(messages);
       news.push(...newsFrom(message.content));
-      if (message.stop_reason !== "pause_turn") return { answer: parseAnswer(message), news };
+      if (message.stop_reason !== "pause_turn") return { answer: parseJson(message, answerSchema), news };
       messages.push({ role: "assistant", content: message.content }); // a paused search carries on from here
     }
     throw new Error("the search never finished");

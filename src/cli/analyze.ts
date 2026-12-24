@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
-import { main, parseTickers } from "./args.ts";
+import { explain, main, parseTickers, positive } from "./args.ts";
 import { analystConfig as config, type ModelName } from "../../config/analysts.ts";
 import { screenConfig } from "../../config/screens.ts";
 import { analyze, sendWith, type Assignment, type MemoRecord } from "../analysts/analyze.ts";
@@ -20,11 +20,6 @@ import { describeJump, profitJump } from "../screens/one-off.ts";
 import { funnel } from "../screens/run.ts";
 
 const usage = "Say which stocks: npm run analyze -- --ticker DECK,BKE,AZZ (or --top 10)";
-const positive = (name: string, value: string) => {
-  const n = Number(value);
-  if (!(n > 0)) throw new Error(`--${name} must be a number above zero`);
-  return n;
-};
 
 main(async () => {
   const { values } = parseArgs({
@@ -135,11 +130,7 @@ main(async () => {
     }
     console.log(`\nSpent about $${budget.spent.toFixed(2)}`);
     if (budget.spent > 0) console.log(`Read the memos: open ${folder}/*.html`);
-    if (stopped instanceof Anthropic.AuthenticationError) throw new Error("Anthropic didn't accept the API key. Check ANTHROPIC_API_KEY in .env");
-    if (stopped instanceof Anthropic.AnthropicError && !(stopped instanceof Anthropic.APIError)) {
-      throw new Error("No Anthropic API key found. Add ANTHROPIC_API_KEY=... to .env");
-    }
-    if (stopped) throw new Error(`Stopped early: ${stopped.message}`);
+    if (stopped) throw explain(stopped);
     console.log(FOOTER);
   } finally {
     await db.end();

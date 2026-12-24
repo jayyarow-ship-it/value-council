@@ -165,10 +165,11 @@ Three agents. Each gets the ticker, the precomputed metrics table, its screen re
 **Phase 2 — Analysts (weekend 2)**
 - [x] 10-K section fetcher (Items 1, 1A, 7)
 - [x] Three analysts, JSON output, checked citations (direct Claude API calls instead of the Agent SDK: they only need web search)
-- [ ] Run by hand on the top 10, then read the memos and tune the prompts
+- [x] Run by hand on the top 10, then read the memos and tune the prompts
 
 **Phase 3 — Council + digest**
-- [ ] Chair agent, ranking and digest email
+- [x] Chair agent and ranking (`npm run council`)
+- [ ] Digest email
 - [ ] Nightly cron/launchd job and run logs
 
 **Phase 4 — Dashboard + paper portfolio**

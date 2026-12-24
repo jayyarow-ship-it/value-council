@@ -5,7 +5,7 @@ import { SECTIONS, type SectionId } from "../filings/sections.ts";
 import type { MemoRecord } from "./analyze.ts";
 import { priceConflict, type Answer, type Check } from "./answer.ts";
 
-const escape = (s: string) =>
+export const escape = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
 
@@ -21,8 +21,8 @@ const markdown = new Marked({
   },
 });
 
-const NAMES = { graham: "Graham", lynch: "Lynch", buffett: "Buffett" };
-const VERDICTS: Record<Answer["verdict"], string> = { BUY_ZONE: "Buy zone", WATCH: "Watch", PASS: "Pass" };
+export const NAMES = { graham: "Graham", lynch: "Lynch", buffett: "Buffett" };
+export const VERDICTS: Record<Answer["verdict"], string> = { BUY_ZONE: "Buy zone", WATCH: "Watch", PASS: "Pass" };
 const MARKS = { ok: "✓", unsure: "?", bad: "✗" };
 const REPEATABLE = { yes: "Yes", no: "No", unclear: "Unclear" };
 /** "buy below $95.00, today's price is 26% above that" */
@@ -75,26 +75,30 @@ export const sourceSummary = (m: MemoRecord) => {
   return `sources: ${count("ok")} ✓, ${count("unsure")} undated, ${count("bad")} ✗`;
 };
 
-export function reportHtml(stock: ScreenedCompany, filing: Filing, missing: SectionId[], memos: MemoRecord[], asOf: string): string {
-  const { company, snapshot } = stock;
-  return `<!DOCTYPE html>
+export const page = (title: string, body: string) => `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>${escape(company.ticker)} memos, ${asOf}</title>
+<title>${escape(title)}</title>
 <style>
 :root { color-scheme: light dark }
 body { font: 17px/1.6 Georgia, serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem }
 section { border-top: 1px solid #8886; margin-top: 2.5rem }
 h2 small { font-weight: normal; font-size: .65em }
 blockquote { margin: .3rem 0; padding-left: .8rem; border-left: 3px solid #8886 }
+.scroll { overflow-x: auto } table { border-collapse: collapse; width: 100%; font: 14px/1.5 system-ui, sans-serif }
+th, td { text-align: left; padding: .35rem .6rem .35rem 0; border-bottom: 1px solid #8884; white-space: nowrap }
 .sources { font: 14px/1.5 system-ui, sans-serif; padding-left: 0; list-style: none; overflow-wrap: anywhere } .sources li { margin-bottom: .9rem }
 .ok { color: light-dark(#1a6b35, #7fd39b) } .unsure { color: light-dark(#7a5200, #e6bf6a) } .bad { color: light-dark(#a32020, #ff9d94) }
 </style></head><body>
-<h1>${escape(company.name)} (${escape(company.ticker)})</h1>
-<p>${asOf}. Price $${snapshot.price.toFixed(2)} on ${snapshot.priceDate}. <a href="${escape(filing.url)}">10-K for the year ended ${filing.period_end}</a>.</p>
-${missing.length ? `<p class="bad">Not read: ${missing.map((id) => `Item ${id}, ${escape(SECTIONS[id])}`).join("; ")}.</p>` : ""}
-${memos.map(memoHtml).join("\n")}
+${body}
 <footer><p><i>${FOOTER}</i></p></footer>
 </body></html>
 `;
+
+export function reportHtml(stock: ScreenedCompany, filing: Filing, missing: SectionId[], memos: MemoRecord[], asOf: string): string {
+  const { company, snapshot } = stock;
+  return page(`${company.ticker} memos, ${asOf}`, `<h1>${escape(company.name)} (${escape(company.ticker)})</h1>
+<p>${asOf}. Price $${snapshot.price.toFixed(2)} on ${snapshot.priceDate}. <a href="${escape(filing.url)}">10-K for the year ended ${filing.period_end}</a>.</p>
+${missing.length ? `<p class="bad">Not read: ${missing.map((id) => `Item ${id}, ${escape(SECTIONS[id])}`).join("; ")}.</p>` : ""}
+${memos.map(memoHtml).join("\n")}`);
 }

@@ -1,5 +1,7 @@
 import pg from "pg";
 import type { MemoRecord } from "../analysts/analyze.ts";
+import type { CouncilRecord } from "../council/chair.ts";
+import type { Ranked, StoredMemo } from "../council/rank.ts";
 import type { Filing } from "../filings/load.ts";
 import type { ScreenResult } from "../screens/result.ts";
 import { METRICS, type Close, type Company, type FundamentalYear, type Split } from "../types.ts";
@@ -149,4 +151,44 @@ export async function saveMemo(db: Db, runId: string, memo: MemoRecord) {
     `insert into memos (${columns.join(", ")}) select ${columns.join(", ")} from jsonb_populate_record(null::memos, $1::jsonb)`,
     [JSON.stringify(row)],
   );
+}
+
+/** The memos of one analyst run: the latest, or the one whose id starts with `prefix`. */
+export async function loadMemos(db: Db, prefix = ""): Promise<{ runId: string; memos: StoredMemo[] }> {
+  // Checked before the chair is paid for, so its brief has somewhere to go.
+  const { rows: [table] } = await db.query<{ found: string | null }>("select to_regclass('shortlist')::text as found");
+  if (!table!.found) throw new Error("The database needs an update first. Run: set -a; source .env; set +a; npm run db:push");
+  const { rows: runs } = await db.query<{ run_id: string }>(
+    `select run_id from analyst_runs r where run_id::text like $1 || '%' and exists (select from memos m where m.run_id = r.run_id)
+     order by started_at desc limit 1`, [prefix]);
+  if (!runs[0]) throw new Error(prefix ? `No memos found for run ${prefix}` : "No memos yet. Run npm run analyze first");
+  const runId = runs[0].run_id;
+  const { rows } = await db.query<any>(
+    `select ticker, analyst, memo_json as answer, checks, fact_sheet, price, price_date::text as price_date, error
+     from memos where run_id = $1 order by ticker, analyst`, [runId]);
+  return {
+    runId,
+    // Memos from before buy-below prices don't have these fields.
+    memos: rows.map((m) => ({ ...m, normal_pe: m.answer?.normal_pe ?? null, buy_below: m.answer?.buy_below ?? null })),
+  };
+}
+
+export async function saveCouncil(db: Db, runId: string, config: object, ranked: Ranked[], c: CouncilRecord): Promise<string> {
+  const shortlist = ranked.map((r, i) => ({
+    ticker: r.ticker, rank: i + 1, price: r.price, price_date: r.priceDate, analysts_under: r.under, average_drop: r.averageDrop,
+    brief: c.answer?.stocks.find((s) => s.ticker === r.ticker) ?? null, problems: c.problems[r.ticker] ?? [],
+  }));
+  // One statement, so a brief is never saved without its ranking.
+  const { rows } = await db.query<{ council_id: string }>(
+    `with council as (
+       insert into councils (run_id, config, model, overview, usage, cost_usd, error)
+       values ($1, $2::jsonb, $3, $4, $5::jsonb, $6, $7) returning council_id
+     ), listed as (
+       insert into shortlist (council_id, ticker, rank, price, price_date, analysts_under, average_drop, brief, problems)
+       select c.council_id, s.ticker, s.rank, s.price, s.price_date, s.analysts_under, s.average_drop, s.brief, s.problems
+       from council c, jsonb_populate_recordset(null::shortlist, $8::jsonb) s
+     )
+     select council_id from council`,
+    [runId, JSON.stringify(config), c.model, c.answer?.overview ?? null, JSON.stringify(c.usage), c.cost_usd, c.error, JSON.stringify(shortlist)]);
+  return rows[0]!.council_id;
 }

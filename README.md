@@ -1,6 +1,6 @@
 # Value Council
 
-Screens US stocks the way Graham, Lynch and Buffett would. It generates ideas and never places trades. See [ROADMAP.md](ROADMAP.md); Phases 1 (data and screens) and 2 (analysts) are built.
+Screens US stocks the way Graham, Lynch and Buffett would. It generates ideas and never places trades. See [ROADMAP.md](ROADMAP.md); Phases 1 (data and screens) and 2 (analysts) are built, and so is the chair from Phase 3.
 
 ## Setup
 
@@ -60,6 +60,27 @@ This step calls the Anthropic API, which is billed by use and separately from a 
 - **Buy below:** the analyst names the highest P/E it would pay on those earnings, and code turns that into a price. It's a judgment, not a target price. If the verdict and the price disagree, the memo says so.
 - **What the analysts can do:** search the web, and nothing else. They have no access to the database, your files or any account.
 - **10-K sections:** Items 1, 1A and 7. A stock is skipped if Item 1 or 7 can't be found, which happens with companies that don't use the standard headings.
+
+## Council
+
+The chair reads the memos from the latest `npm run analyze` and writes a one-page brief on the top five stocks.
+
+```bash
+npm run council -- --dry-run   # free: shows the ranking
+npm run council
+```
+
+| Option | Does |
+|---|---|
+| `--run 46ab14c5` | Uses an earlier run; the code is at the end of its folder name in `memos/` |
+| `--top 3` | Changes how many stocks are written up |
+| `--max-spend 1` | Changes the spending limit in dollars (default 1.5) |
+| `--model sonnet` | Uses the cheaper model (default `opus`) |
+
+- **Ranking** is done by code: first by how many analysts' buy-below prices are met, then by how far the price is from the others, on average. A Pass or a missing memo counts as the furthest away. The chair can criticise the order but not change it.
+- **Checks:** code confirms that every figure in the brief appears in the memos and every claim it cites exists. It can't tell whether the chair's judgment is right.
+- **Prices** are the ones the analysts saw, so an old run gives an old ranking.
+- **Output:** `council.html` in the run's `memos/` folder, and the append-only tables `councils` and `shortlist`.
 
 ## How the numbers work
 
